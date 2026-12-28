@@ -100,17 +100,35 @@ Omit `--information` if no public items are approved. Otherwise provide a JSON a
 `kind`, `access` set to `public`, `text` and nullable HTTPS `url`. The CSV is UTF-8, semicolon
 separated, with the original nine headers. The mapping JSON contains `groups` (exact spelling to
 approved group), `users` (legacy ID to `email` and boolean `approved`) and optional `resolutions`
-(booking ID to reviewed corrections). Include all 14 candidates, even rejected ones. Supply
-explicit offset-aware `start` and `end` together for ambiguous legacy intervals. Review missing
-driver and purpose reports; never invent personal details.
+(booking ID to reviewed corrections). Include exactly 14 distinct addresses after normalization,
+even rejected ones. Use JSON `true` or `false` for every approval. Every command consuming the
+extract requires 40 distinct booking IDs. Compare these IDs with the protected baseline yourself.
+
+Use Berlin local timestamps at whole minutes (`YYYY-MM-DD HH:MM` or `YYYY-MM-DD HH:MM:00`).
+Offsets and nonzero seconds in the CSV require review, not silent rounding. Supply explicit
+`start`, `end` and `kind` together when correcting an interval, including ambiguous times.
+Use whole-minute timestamps with `Z` or an explicit offset such as `+02:00`, not epoch numbers.
+Choose `timed`, `open` or `all_day`. Both `open` and `all_day` end at the next exclusive
+Berlin midnight; `all_day` also starts at Berlin midnight. For example, an open booking on
+11 June ends at `2095-06-12T00:00+02:00`.
+
+Omit all three fields for other corrections. `unknown_resolution` means a correction names
+a booking absent from the extract. Check the ID against the protected source.
+Review missing driver and purpose reports; never invent personal details.
 
 Stop on any nonzero exit: `1` reports blockers or differences; `2` means the command could not
 run. Require 40 matches, no new rows on the second import and independent review of every
-additional booking and unassigned owner. Do not change the expected count for launch.
+additional booking and unassigned owner. An `owner` difference blocks reconciliation. Check
+the approved mapping and claim evidence without silently changing the stored owner.
 
-For a reviewed assignment, allow restricted sign-in first. Invite the person, confirm the verified
-binding, assign access and eligible groups, and sign in as the reviewing administrator. Stop the
-service again before the administrator authorization expires. Use the reviewed local IDs:
+Invite the person **before their first sign-in**. Allow restricted sign-in, confirm the verified
+claim, assign access and eligible groups, then sign in as the reviewing administrator. Stop the
+service before authorization expires. A recorded local or provider logout requires a new admin
+sign-in. The stopped service cannot receive provider logout events. If the provider session ends
+after shutdown or its status is uncertain, restart, sign in again and stop before assigning.
+`claim_required` means a registration, missing claim evidence or a changed address. Leave those
+bookings unassigned pending review, even when the recipient is an administrator. Use the reviewed
+local IDs:
 
 ```bash
 tsv assign "${inputs[@]}" --legacy-user "$LEGACY_ID" --user "$USER_ID" --actor "$ADMIN_ID"

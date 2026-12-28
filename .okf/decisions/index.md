@@ -16,4 +16,4 @@ Product and engineering decisions, with links to their requirements and ADRs.
 * [Reservation storage](reservation-storage.md) -
   Availability previews, confirmation, draft recovery, versioned updates and notification intent.
 * [Launch and migration](launch-and-migration.md) -
-  Offline Sportbus import, verified assignment and migration cutover gates.
+  Fixed Sportbus baseline, invitation claim evidence and ownership reconciliation.
