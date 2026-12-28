@@ -2,11 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react'
 import { z } from 'zod'
 import { api } from './api'
+import { blankInterval } from './availability'
 import { Button } from './components/ui/button'
 import { de } from './de'
 import { useDraft } from './draft'
-import { period } from './period'
+import { conflictText, period } from './period'
 import type { components } from './schema'
+import { calendarKey } from './useCalendar'
 
 type Schema = components['schemas']
 type Resource = Schema['HistoryResource']
@@ -38,6 +40,9 @@ const text = {
   resource: 'Ressource',
   states: { active: '', inactive: ' (inaktiv)', archived: ' (archiviert)' },
   empty: 'Noch keine Buchungen.',
+  search: 'Zweck oder Nutzergruppe suchen',
+  upcoming: 'Nur laufende und kommende Buchungen',
+  noMatches: 'Keine passenden Buchungen.',
   cancelled: 'Storniert',
   cancelReason: 'Stornierungsgrund',
   owner: 'Eigentümer',
@@ -82,14 +87,6 @@ const reads = {
 const itemPath = '/api/v1/resources/{resource_id}/bookings/{booking_id}'
 const control = 'block w-full min-w-0 min-h-12 rounded-lg border border-muted p-2 font-normal'
 const check = 'flex min-h-12 items-center gap-3 font-semibold'
-const blank: Interval = {
-  start_date: '',
-  end_date: '',
-  start_time: '',
-  end_time: '',
-  all_day: false,
-  open_end: false,
-}
 const invalid = z.object({
   detail: z.record(z.string(), z.enum(Object.keys(de.bookErrors) as Code[])),
 })
@@ -125,10 +122,7 @@ async function send(call: Call, zone: string): Promise<Verdict> {
     if (parsed.success) {
       const { detail } = parsed.data
       if (typeof detail === 'string') message = text.rejected[detail]
-      else {
-        const group = detail.group ? ` · ${detail.group}` : ''
-        message = `${de.bookConflict}: ${period({ ...detail, timezone: zone })}${group}`
-      }
+      else message = conflictText(detail, zone)
     }
   } else if (response.status === 422) {
     const parsed = invalid.safeParse(error)
@@ -155,7 +149,7 @@ function useWrite(zone: string, onNotice: Notify, done: () => void) {
       if (verdict.status === 'ok') {
         done()
         client.invalidateQueries({ queryKey: ['discovery'] })
-        client.invalidateQueries({ queryKey: ['session', 'calendar'] })
+        client.invalidateQueries({ queryKey: calendarKey })
         client.invalidateQueries({ queryKey: ['session', 'bookings'] })
       } else onNotice({ error: true, message: verdict.message })
       client.invalidateQueries({ queryKey: historyKey })
@@ -306,7 +300,7 @@ const normalize = (interval: Interval): Interval => ({
 function initialDraft(booking?: Booking): Draft {
   if (!booking)
     return {
-      interval: blank,
+      interval: blankInterval,
       purpose: '',
       group_id: null,
       owner_id: null,
@@ -731,11 +725,20 @@ function Cancel({
   )
 }
 
-function Item({ resource, page, booking }: { resource: string; page: Page; booking: Booking }) {
-  const [notice, setNotice] = useState<Notice>()
+function Item({
+  resource,
+  page,
+  booking,
+  onNotice,
+}: {
+  resource: string
+  page: Page
+  booking: Booking
+  onNotice: Notify
+}) {
   const heading = useId()
   return (
-    <li className="grid min-w-0 gap-2 border-t border-border pt-3">
+    <li className="grid min-w-0 gap-1 border-t border-border pt-3 text-sm">
       <h3 id={heading} className="font-semibold">
         {period(booking)}
         {booking.timezone !== page.timezone && ` (${booking.timezone})`}
@@ -763,13 +766,13 @@ function Item({ resource, page, booking }: { resource: string; page: Page; booki
         )
       })}
       {booking.editable && (
-        <>
+        <div className="mt-1 grid grid-cols-2 gap-x-2 [&>div:has(form)]:col-span-full [&>div:has(form)]:mt-2 [&>div:empty]:hidden [&>div>button]:px-1!">
           <Editor
             resource={resource}
             page={page}
             booking={booking}
             describedBy={heading}
-            onNotice={setNotice}
+            onNotice={onNotice}
           />
           <Cancel
             key={booking.version}
@@ -777,17 +780,22 @@ function Item({ resource, page, booking }: { resource: string; page: Page; booki
             page={page}
             booking={booking}
             describedBy={heading}
-            onNotice={setNotice}
+            onNotice={onNotice}
           />
-        </>
+        </div>
       )}
-      {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.message}</p>}
     </li>
   )
 }
 
+function focusNotice(element: HTMLElement | null) {
+  element?.focus()
+}
+
 function Reservations({ resource }: { resource: Resource }) {
   const [notice, setNotice] = useState<Notice>()
+  const [search, setSearch] = useState('')
+  const [upcoming, setUpcoming] = useState(false)
   const query = useQuery({
     ...reads,
     queryKey: [...historyKey, resource.id],
@@ -803,6 +811,13 @@ function Reservations({ resource }: { resource: Resource }) {
   if (query.isError) return <Failure error={query.error} retry={() => query.refetch()} />
   if (query.isPending) return <p role="status">{text.loading}</p>
   const page = query.data
+  const term = search.trim().toLocaleLowerCase('de')
+  const now = Date.now()
+  const bookings = page.bookings.filter(
+    (item) =>
+      (!upcoming || (!item.cancelled && item.end_utc * 1000 > now)) &&
+      (!term || `${item.purpose} ${item.group ?? ''}`.toLocaleLowerCase('de').includes(term)),
+  )
   return (
     <div className="grid min-w-0 gap-4">
       <h2 className="text-xl font-bold">
@@ -812,15 +827,46 @@ function Reservations({ resource }: { resource: Resource }) {
       {page.manager && page.state === 'active' && (
         <Editor resource={resource.id} page={page} onNotice={setNotice} />
       )}
-      {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.message}</p>}
+      {notice && (
+        <p role={notice.error ? 'alert' : 'status'} tabIndex={-1} ref={focusNotice}>
+          {notice.message}
+        </p>
+      )}
       {page.bookings.length === 0 ? (
         <p>{text.empty}</p>
       ) : (
-        <ul className="grid gap-4">
-          {page.bookings.map((booking) => (
-            <Item key={booking.id} resource={resource.id} page={page} booking={booking} />
-          ))}
-        </ul>
+        <>
+          <div className="grid min-w-0 items-center gap-2 text-sm sm:grid-cols-2">
+            <input
+              type="search"
+              className={control}
+              aria-label={text.search}
+              placeholder={text.search}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            <label className="flex min-h-11 items-center gap-2">
+              <input
+                type="checkbox"
+                checked={upcoming}
+                onChange={(event) => setUpcoming(event.target.checked)}
+              />
+              {text.upcoming}
+            </label>
+          </div>
+          {bookings.length === 0 && <p role="status">{text.noMatches}</p>}
+          <ul className="grid min-w-0 gap-4">
+            {bookings.map((booking) => (
+              <Item
+                key={booking.id}
+                resource={resource.id}
+                page={page}
+                booking={booking}
+                onNotice={setNotice}
+              />
+            ))}
+          </ul>
+        </>
       )}
     </div>
   )
@@ -882,9 +928,8 @@ function Resources() {
 
 export function History() {
   return (
-    <main className="mx-auto my-6 w-11/12 max-w-3xl space-y-4">
+    <main className="page">
       <title>{`${text.title} · Resource Booking`}</title>
-      <a href="/">{de.home}</a>
       <h1 className="text-2xl font-bold">{text.title}</h1>
       <section className="panel grid min-w-0 gap-4 wrap-anywhere">
         <Resources />

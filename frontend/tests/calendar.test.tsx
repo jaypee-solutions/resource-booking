@@ -29,7 +29,7 @@ const page = {
 }
 function open() {
   vi.stubGlobal('matchMedia', () => ({ matches: true }))
-  vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() })
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() })
   const client = new QueryClient()
   render(
     <QueryClientProvider client={client}>
@@ -84,15 +84,41 @@ test('persists account filters and handles a stale selection', async () => {
   change(de.calendarResource, 'bus')
   await screen.findByText(de.calendarError)
 })
+const form = {
+  draft_scope: 'actor',
+  default_values: {},
+  timezone: 'UTC',
+  groups: { enabled: false, groups: [], default_id: null },
+  bookings: [],
+  fields: [],
+}
+
+test('replaces the selected slot with confirmation and starts fresh on request', async () => {
+  const saved = { ...entry, timezone: 'UTC', id: 'saved' }
+  const bookings: (typeof saved)[] = []
+  request.mockImplementation(async (input) => {
+    const req = input as Request
+    if (req.method === 'POST') {
+      bookings.push(saved)
+      return Response.json(saved)
+    }
+    return Response.json(req.url.endsWith('/calendar') ? page : { ...form, bookings })
+  })
+  open()
+  fireEvent.click(await screen.findByText(de.cvViews.day))
+  change(de.cvDate, '2095-06-10')
+  fireEvent.click(screen.getByText('08:00 – 09:00'))
+  await screen.findByText(de.bookAvailable)
+  change(de.bookPurpose, 'Training')
+  fireEvent.click(screen.getByText(de.bookSubmit))
+  await screen.findByText(de.bookAnother)
+  expect(screen.queryByLabelText(de.bookStartDate)).toBeNull()
+  fireEvent.click(screen.getByText(de.bookAnother))
+  expect(screen.getByLabelText(de.bookStartTime)).toHaveProperty('value', '')
+  expect(screen.getByLabelText(de.bookPurpose)).toHaveProperty('value', '')
+})
+
 test('prefills a local range and drops the open form after revocation', async () => {
-  const form = {
-    draft_scope: 'actor',
-    default_values: {},
-    timezone: 'UTC',
-    groups: { enabled: false, groups: [], default_id: null },
-    bookings: [],
-    fields: [],
-  }
   request
     .mockResolvedValueOnce(Response.json(page))
     .mockResolvedValueOnce(Response.json(form))
@@ -100,12 +126,14 @@ test('prefills a local range and drops the open form after revocation', async ()
     .mockResolvedValueOnce(Response.json({ ...page, resources: [room], entries: [] }))
   const client = open()
   await screen.findByText('Training')
-  change(de.bookStartDate, '10.06.2095')
-  fireEvent.click(screen.getByText(de.cvContinue))
+  fireEvent.click(screen.getByText(de.cvViews.day))
+  change(de.cvDate, '2095-06-10')
+  fireEvent.click(screen.getByText(de.nav.create))
   await screen.findByLabelText(de.bookPurpose)
   expect(screen.getByLabelText(de.bookStartDate)).toHaveProperty('value', '10.06.2095')
+  expect(document.activeElement).toBe(screen.getByText(de.cvRange))
   fireEvent.click(screen.getByText(de.calendarBack))
-  fireEvent.click(screen.getByText(de.cvContinue))
+  fireEvent.click(screen.getByText(de.nav.create))
   await screen.findByLabelText(de.bookPurpose)
   await client.invalidateQueries({ queryKey: ['session', 'calendar'] })
   await screen.findByText(de.noOccupancy)

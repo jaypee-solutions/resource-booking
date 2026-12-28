@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test'
 
-const baseURL = 'https://127.0.0.1:8412'
+const port = '8413'
+const baseURL = `https://127.0.0.1:${port}`
 export default defineConfig({
   testMatch: [
     '**/tests/identity.spec.ts',
@@ -11,6 +12,7 @@ export default defineConfig({
   workers: 1,
   use: { baseURL, ignoreHTTPSErrors: true, viewport: { width: 360, height: 720 } },
   webServer: {
+    env: { IDENTITY_TEST_PORT: port },
     command: 'uv run --locked --directory ../backend python -m scripts.identity_server',
     url: `${baseURL}/healthz`,
     ignoreHTTPSErrors: true,

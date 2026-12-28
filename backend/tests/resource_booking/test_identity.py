@@ -114,9 +114,24 @@ def sign_in(browser: TestClient, provider: Mocker, **claims: object) -> str:
 @pytest.mark.parametrize('groups', [None, [], ['Operators'], ['operators-extra'], ['bus-booking-admins']])
 def test__identity__unassigned(browser: TestClient, requests_mock: Mocker, groups: list[str] | None) -> None:
     sign_in(browser, requests_mock, groups=groups, email='admin@example.org', email_verified=True)
-    assert browser.get('/api/v1/session').json() == {'state': 'unassigned', 'verified': False}
+    assert browser.get('/api/v1/session').json() == {
+        'state': 'unassigned',
+        'verified': False,
+        'email': 'admin@example.org',
+    }
     assert browser.post('/admin/reauthenticate', headers={'Origin': ORIGIN}).status_code == 403
     assert browser.post('/admin/logout', headers={'Origin': ORIGIN}).status_code == 303
+
+
+@pytest.mark.parametrize('verified', [True, False])
+def test__identity__session_email(browser: TestClient, requests_mock: Mocker, verified: bool) -> None:
+    sign_in(browser, requests_mock, email='Operator@example.org', email_verified=verified)
+    expected = {'state': 'admin', 'verified': False}
+    if verified:
+        expected['email'] = 'operator@example.org'
+    assert browser.get('/api/v1/session').json() == expected
+    browser.post('/admin/logout', headers={'Origin': ORIGIN})
+    assert browser.get('/api/v1/session').json() == {'state': 'anonymous', 'verified': False}
 
 
 def test__identity__personal_subject(browser: TestClient, requests_mock: Mocker, tmp_path: Path) -> None:

@@ -1,15 +1,15 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { type ReactNode, useState } from 'react'
 import { api } from './api'
 import { BookingPanel } from './Bookings'
 import { CalendarViews } from './CalendarViews'
 import { Button } from './components/ui/button'
 import { de } from './de'
 import type { components } from './schema'
+import { calendarKey, useCalendar } from './useCalendar'
 
 type Schema = components['schemas']
 type Filters = Schema['CalendarFilters']
-const key = ['session', 'calendar']
 const all: Filters = { resource: null, group: null, mine: false }
 function Schedule({ page }: { page: Schema['CalendarPage'] }) {
   const client = useQueryClient()
@@ -26,7 +26,7 @@ function Schedule({ page }: { page: Schema['CalendarPage'] }) {
       const { response } = await api.PUT('/api/v1/calendar/filters', { body })
       if (!response.ok) throw new Error(de.calendarError)
     },
-    onSettled: () => client.invalidateQueries({ queryKey: key }),
+    onSettled: () => client.invalidateQueries({ queryKey: calendarKey }),
   })
   const filters = save.isPending ? save.variables : (page.filters ?? visitor)
   const groups = new Set(page.entries.map((e) => e.group).filter((g) => g !== null))
@@ -51,13 +51,13 @@ function Schedule({ page }: { page: Schema['CalendarPage'] }) {
     )
   )
     return (
-      <section className="panel grid gap-4">
-        <Button variant="outline" onClick={() => select(undefined)}>
-          {de.calendarBack}
-        </Button>
-        <h2>
-          {selected.name} · {selected.timezone}
-        </h2>
+      <section className="panel mx-auto grid w-full max-w-3xl gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xl font-bold">{selected.name}</h2>
+          <Button variant="outline" className="px-3! text-sm" onClick={() => select(undefined)}>
+            {de.calendarBack}
+          </Button>
+        </div>
         <BookingPanel
           id={selected.resource_id}
           zone={selected.timezone}
@@ -67,7 +67,10 @@ function Schedule({ page }: { page: Schema['CalendarPage'] }) {
     )
   return (
     <section className="panel grid min-w-0 gap-4 wrap-anywhere">
-      <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2" disabled={save.isPending}>
+      <fieldset
+        className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-1 text-sm [&>label]:min-w-0 [&>label]:grow [&_select]:px-2"
+        disabled={save.isPending}
+      >
         {page.resources.length > 1 && (
           <label>
             {de.calendarResource}
@@ -100,7 +103,7 @@ function Schedule({ page }: { page: Schema['CalendarPage'] }) {
             </select>
           </label>
         )}
-        {page.filters && (
+        {page.filters && page.resources.length > 0 && (
           <label className="flex min-h-12 items-center gap-2">
             <input
               type="checkbox"
@@ -121,23 +124,11 @@ function Schedule({ page }: { page: Schema['CalendarPage'] }) {
     </section>
   )
 }
-export function Calendar() {
-  const query = useQuery({
-    queryKey: key,
-    gcTime: 0,
-    retry: false,
-    networkMode: 'always',
-    refetchInterval: 30000,
-    queryFn: async ({ signal }) => {
-      const { data } = await api.GET('/api/v1/calendar', { signal, cache: 'no-store' })
-      if (!data) throw new Error(de.discoveryError)
-      return data
-    },
-  })
+export function Calendar({ children }: { children?: ReactNode }) {
+  const query = useCalendar()
   return (
-    <main className="mx-auto my-6 w-11/12 max-w-5xl space-y-4">
+    <main className="page calendar-page">
       <title>{`${de.calendar} · Resource Booking`}</title>
-      <a href="/">{de.home}</a>
       <h1>{de.calendar}</h1>
       {query.isError ? (
         <p role="alert">
@@ -149,6 +140,7 @@ export function Calendar() {
       ) : (
         <Schedule page={query.data} />
       )}
+      {children}
     </main>
   )
 }

@@ -1656,7 +1656,7 @@ export interface components {
         };
         /**
          * SessionView
-         * @description The browser needs capabilities, not provider identifiers or tokens.
+         * @description Current account and capabilities, never provider identifiers or tokens.
          */
         SessionView: {
             /**
@@ -1669,6 +1669,8 @@ export interface components {
              * @default false
              */
             verified: boolean;
+            /** Email */
+            email?: string | null;
         };
         /** @enum {string} */
         State: "active" | "inactive" | "archived";

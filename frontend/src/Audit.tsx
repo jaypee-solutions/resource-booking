@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { api } from './api'
 import { Button } from './components/ui/button'
+import { ResourcePanel } from './ResourcePanel'
 import type { components, paths } from './schema'
 
 type Page = components['schemas']['AuditPage']
@@ -50,7 +51,7 @@ const kinds = {
   booking: 'Buchung',
   user: 'Benutzerkonto',
   group: 'Zugriffsgruppe',
-  booking_group: 'Buchungsgruppe',
+  booking_group: 'Nutzergruppe',
 }
 const actions: Record<string, string> = {
   configure: 'Organisation geändert',
@@ -67,15 +68,15 @@ const actions: Record<string, string> = {
   'field.approve': 'Buchungsfeld zur Veröffentlichung freigegeben',
   'field.revoke': 'Freigabe eines Buchungsfelds zurückgenommen',
   'permission.group': 'Zugriffsgruppe angelegt',
-  'permission.member': 'Gruppenmitgliedschaft geändert',
+  'permission.member': 'Mitgliedschaft in Zugriffsgruppe geändert',
   'permission.mapping': 'Anbieterzuordnung geändert',
   'permission.grant': 'Ressourcenrecht geändert',
   'mapped.add': 'Mitgliedschaft über Anbieter hinzugefügt',
   'mapped.remove': 'Mitgliedschaft über Anbieter entfernt',
-  'booking_group.configure': 'Buchungsgruppen konfiguriert',
-  'booking_group.create': 'Buchungsgruppe angelegt',
-  'booking_group.update': 'Buchungsgruppe geändert',
-  'booking_group.assign': 'Buchungsgruppen zugewiesen',
+  'booking_group.configure': 'Nutzergruppen konfiguriert',
+  'booking_group.create': 'Nutzergruppe angelegt',
+  'booking_group.update': 'Nutzergruppe geändert',
+  'booking_group.assign': 'Nutzergruppen zugewiesen',
   invite: 'Einladung erstellt',
   withdraw: 'Einladung zurückgezogen',
   register: 'Konto registriert',
@@ -108,11 +109,11 @@ const keys: Record<string, string> = {
   name: 'Name',
   role: 'Rolle',
   provider: 'Anbietergruppe',
-  enabled: 'Buchungsgruppen aktiviert',
+  enabled: 'Nutzergruppen aktiviert',
   active: 'Aktiv',
-  group: 'Gruppe',
-  groups: 'Gruppen',
-  default: 'Standardgruppe',
+  group: 'Zugriffsgruppe',
+  groups: 'Nutzergruppen',
+  default: 'Standard-Nutzergruppe',
   operation: 'Vorgang',
   template: 'Vorlage',
   type: 'Ressourcentyp',
@@ -120,7 +121,7 @@ const keys: Record<string, string> = {
   previous_interval: 'Bisheriger Zeitraum',
   interval: 'Neuer Zeitraum',
   purpose_changed: 'Zweck geändert',
-  group_changed: 'Buchungsgruppe geändert',
+  group_changed: 'Nutzergruppe geändert',
   owner_changed: 'Gebucht für geändert',
   fields_changed: 'Buchungsfelder geändert',
   reason: 'Begründung',
@@ -192,7 +193,7 @@ function Filter({
     apply(Object.fromEntries(chosen))
   }
   return (
-    <form aria-label={text.filter} className="grid min-w-0 gap-3" onSubmit={submit}>
+    <form aria-label={text.filter} className="admin-section grid min-w-0 gap-3" onSubmit={submit}>
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <Choices
           name="category"
@@ -239,10 +240,12 @@ function Filter({
 
 function Row({
   entry,
+  heading: Heading,
   time,
   only,
 }: {
   entry: Entry
+  heading: 'h2' | 'h3'
   time: Intl.DateTimeFormat
   only: (entity: string) => void
 }) {
@@ -250,7 +253,7 @@ function Row({
   const { entity } = entry
   return (
     <li className="grid min-w-0 gap-1 border-t border-border pt-3 wrap-anywhere">
-      <h3 className="font-semibold">{actions[entry.action] ?? entry.action}</h3>
+      <Heading className="font-semibold">{actions[entry.action] ?? entry.action}</Heading>
       <p>
         <time dateTime={new Date(at).toISOString()}>{time.format(at)}</time> ·{' '}
         {categories[entry.category]}
@@ -323,12 +326,14 @@ function Log({ id }: { id?: string }) {
       {page.entries.length === 0 ? (
         <p>{text.empty}</p>
       ) : (
-        <ol aria-label={text.list} className="grid min-w-0 gap-3">
+        <ol aria-label={text.list} className="admin-section grid min-w-0 gap-3">
           {page.entries.map((entry, index) => (
             <Row
               // biome-ignore lint/suspicious/noArrayIndexKey: Read-only rows; IDs would leak counts.
               key={index}
               entry={entry}
+              // A resource page already has an h2 above this section.
+              heading={id === undefined ? 'h2' : 'h3'}
               time={time}
               only={(entity) => apply({ ...filters, entity })}
             />
@@ -356,13 +361,9 @@ function Log({ id }: { id?: string }) {
 }
 
 export function Audit({ id }: { id?: string }) {
-  const [open, setOpen] = useState(false)
   return (
-    <section aria-label={text.title} className="grid min-w-0 gap-4">
-      <Button aria-expanded={open} onClick={() => setOpen(!open)}>
-        {text.title}
-      </Button>
-      {open && <Log key={id} id={id} />}
-    </section>
+    <ResourcePanel id={id} title={text.title}>
+      <Log key={id} id={id} />
+    </ResourcePanel>
   )
 }

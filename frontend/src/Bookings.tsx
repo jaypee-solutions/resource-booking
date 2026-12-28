@@ -1,12 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react'
+import { CircleCheck } from 'lucide-react'
+import { type FormEvent, type ReactNode, useId, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
 import { api } from './api'
+import { blankInterval, bounds, overlaps } from './availability'
 import { Button } from './components/ui/button'
 import { de } from './de'
 import { useDraft } from './draft'
-import { period } from './period'
+import { conflictText, period } from './period'
 import type { components } from './schema'
+import { calendarKey, useCalendar } from './useCalendar'
 
 type Schema = components['schemas']
 type Page = Schema['BookingPage']
@@ -120,36 +123,62 @@ function Custom({
   )
 }
 
-const blank = {
-  start_date: '',
-  end_date: '',
-  start_time: '',
-  end_time: '',
-  all_day: false,
-  open_end: false,
+function focusStep(element: HTMLElement | null) {
+  element?.focus()
 }
 
-function Form({ id, page, initial }: { id: string; page: Page; initial?: typeof blank }) {
+function Availability({
+  id,
+  zone,
+  interval,
+  rejected,
+}: {
+  id: string
+  zone: string
+  interval: typeof blankInterval
+  rejected: boolean
+}) {
+  const range = useMemo(() => bounds(interval, zone), [interval, zone])
+  const future = range !== null && range.from > Date.now()
+  const calendar = useCalendar(future)
+  if (!future || rejected || !calendar.isSuccess || calendar.isFetching) return null
+  const resource = calendar.data.resources.find((r) => r.resource_id === id && r.timezone === zone)
+  if (!resource) return null
+  const busy = calendar.data.entries.find(
+    (entry) => entry.slug === resource.slug && overlaps(entry, range.from, range.until),
+  )
+  return (
+    <p
+      role="status"
+      className={`rounded-lg p-3 text-sm font-semibold ${busy ? 'border border-destructive text-destructive' : 'bg-accent text-primary'}`}
+    >
+      {busy ? conflictText(busy, zone) : de.bookAvailable}
+    </p>
+  )
+}
+
+function Form({ id, page, initial }: { id: string; page: Page; initial?: typeof blankInterval }) {
   const client = useQueryClient()
   const revision = JSON.stringify([
     page.timezone,
     page.fields.map((f) => [f.id, f.version]),
     page.groups.enabled,
   ])
+  const [prefill, setPrefill] = useState(initial ?? blankInterval)
   const draft = useDraft<{
-    interval: typeof blank
+    interval: typeof blankInterval
     purpose: string
     group?: string
     values: Record<string, string | boolean>
   }>(page.draft_scope, id, 'create', revision, {
-    interval: initial ?? blank,
+    interval: prefill,
     purpose: '',
     values: page.default_values,
   })
   const { interval, purpose, group, values } = draft.value
   const [review, setReview] = useState<'new' | 'due' | 'done'>('new')
   if (draft.restored && review === 'new') setReview('due')
-  const [done, setDone] = useState<Booking>()
+  const [confirmedId, setConfirmedId] = useState<string>()
   // An unchanged retry keeps its request_id so the server can recognise it.
   const attempt = useRef<{ payload: string; id: string }>(undefined)
   const save = useMutation({
@@ -176,16 +205,25 @@ function Form({ id, page, initial }: { id: string; page: Page; initial?: typeof 
     onSuccess: (verdict) => {
       if (verdict.status === 'invalid') return
       if (verdict.status === 'rejected') {
+        if (typeof verdict.detail !== 'string') {
+          client.invalidateQueries({ queryKey: calendarKey })
+          return
+        }
         if (verdict.detail === 'duplicate') attempt.current = undefined
-        else if (verdict.detail !== 'changed') return
       }
       if (verdict.status === 'ok') {
         attempt.current = undefined
         draft.clear()
         setReview('new')
-        setDone(verdict.booking)
+        setPrefill(blankInterval)
+        setConfirmedId(verdict.booking.id)
+        client.setQueryData<Page>(['session', 'bookings', id, page.timezone], (current) =>
+          current?.draft_scope === page.draft_scope
+            ? { ...current, bookings: [...current.bookings, verdict.booking] }
+            : current,
+        )
         client.invalidateQueries({ queryKey: ['discovery'] })
-        client.invalidateQueries({ queryKey: ['session', 'calendar'] })
+        client.invalidateQueries({ queryKey: calendarKey })
       }
       client.invalidateQueries({ queryKey: ['session', 'bookings', id] })
     },
@@ -201,13 +239,11 @@ function Form({ id, page, initial }: { id: string; page: Page; initial?: typeof 
 
   function edit(change: Partial<typeof draft.value>) {
     save.reset()
-    setDone(undefined)
     draft.setValue({ ...draft.value, ...change })
   }
   function submit(event: FormEvent) {
     event.preventDefault()
     if (review === 'due' || draft.stale) return
-    setDone(undefined)
     const sent: Body['values'] = {}
     for (const field of page.fields) {
       const raw = value(field)
@@ -262,107 +298,166 @@ function Form({ id, page, initial }: { id: string; page: Page; initial?: typeof 
   }
   const conflict =
     verdict?.status === 'rejected' && typeof verdict.detail === 'object' ? verdict.detail : null
-  return (
-    <form noValidate onSubmit={submit}>
-      {draft.stale ? (
-        <p role="alert">{de.staleDraft}</p>
-      ) : (
-        review === 'due' && <p role="status">{de.restored}</p>
-      )}
-      <Button
-        type="button"
-        disabled={save.isPending}
-        variant="outline"
-        onClick={() => {
-          draft.clear()
-          setReview('new')
-          save.reset()
-          setDone(undefined)
-        }}
-      >
-        {de.discard}
-      </Button>
-      <fieldset
-        disabled={save.isPending || draft.stale}
-        className="grid min-w-0 gap-3 border-0 p-0"
-      >
-        <p>
-          {de.timezone}: {page.timezone}
-        </p>
-        {toggle('all_day', de.bookAllDay)}
-        <div className="grid gap-3 sm:grid-cols-2">
-          {part('start_date', de.bookStartDate)}
-          {!interval.all_day && part('start_time', de.bookStartTime)}
-          {part('end_date', de.bookEndDate)}
-          {!interval.all_day && !interval.open_end && part('end_time', de.bookEndTime)}
+  if (confirmedId) {
+    const done = page.bookings.find((booking) => booking.id === confirmedId)
+    return (
+      <section className="grid gap-4 rounded-xl bg-accent p-5">
+        {done && <CircleCheck aria-hidden className="text-primary" size={32} />}
+        <div role="status">
+          <h2 tabIndex={-1} ref={focusStep} className="text-xl font-bold">
+            {done ? `${de.bookConfirmed}: ${period(done)}` : de.bookInactive}
+          </h2>
         </div>
-        {!interval.all_day && toggle('open_end', de.bookOpenEnd)}
-        {page.groups.enabled && (
-          <Labelled label={de.bookGroup} error={errors.group_id}>
+        {done && (
+          <>
+            <p className="text-sm text-muted">
+              {de.timezone}: {done.timezone}
+            </p>
+            <Details booking={done} />
+          </>
+        )}
+        <div className="flex flex-wrap items-center gap-5">
+          <Button
+            onClick={() => {
+              save.reset()
+              setConfirmedId(undefined)
+            }}
+          >
+            {de.bookAnother}
+          </Button>
+          <a href="/bookings">{de.history}</a>
+          {!initial && <a href="/calendar">{de.calendar}</a>}
+        </div>
+      </section>
+    )
+  }
+  return (
+    <>
+      <form noValidate onSubmit={submit} className="grid min-w-0 gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 ref={focusStep} tabIndex={-1} className="font-bold">
+            {de.cvRange}
+          </h2>
+          <p className="text-sm text-muted">
+            {de.timezone}: {page.timezone}
+          </p>
+        </div>
+        {draft.stale ? (
+          <p role="alert">{de.staleDraft}</p>
+        ) : (
+          review === 'due' && <p role="status">{de.restored}</p>
+        )}
+        <fieldset
+          disabled={save.isPending || draft.stale}
+          className="grid min-w-0 gap-3 border-0 p-0"
+        >
+          <div className="flex flex-wrap gap-x-5 text-sm">
+            {toggle('all_day', de.bookAllDay)}
+            {!interval.all_day && toggle('open_end', de.bookOpenEnd)}
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            {part('start_date', de.bookStartDate)}
+            {!interval.all_day && part('start_time', de.bookStartTime)}
+            {part('end_date', de.bookEndDate)}
+            {!interval.all_day && !interval.open_end && part('end_time', de.bookEndTime)}
+          </div>
+          <p className="text-sm text-muted">{de.bookEndHint}</p>
+          <Availability id={id} zone={page.timezone} interval={interval} rejected={!!conflict} />
+          <h2 className="mt-2 border-t border-border pt-4 font-bold">{de.bookDetails}</h2>
+          {page.groups.enabled && (
+            <Labelled label={de.bookGroup} error={errors.group_id}>
+              {(props) => (
+                <select
+                  {...props}
+                  className={control}
+                  value={chosen ?? ''}
+                  onChange={(event) => edit({ group: event.target.value })}
+                >
+                  <option value="">{de.fieldPreviewChoose}</option>
+                  {page.groups.groups.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Labelled>
+          )}
+          <Labelled label={de.bookPurpose} error={errors.purpose}>
             {(props) => (
-              <select
+              <textarea
                 {...props}
                 className={control}
-                value={chosen ?? ''}
-                onChange={(event) => edit({ group: event.target.value })}
-              >
-                <option value="">{de.fieldPreviewChoose}</option>
-                {page.groups.groups.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
+                rows={3}
+                maxLength={2000}
+                value={purpose}
+                onChange={(event) => edit({ purpose: event.target.value })}
+              />
             )}
           </Labelled>
-        )}
-        <Labelled label={de.bookPurpose} error={errors.purpose}>
-          {(props) => (
-            <textarea
-              {...props}
-              className={control}
-              rows={3}
-              maxLength={2000}
-              value={purpose}
-              onChange={(event) => edit({ purpose: event.target.value })}
+          {page.fields.map((field) => (
+            <Custom
+              key={field.id}
+              field={field}
+              value={value(field)}
+              error={errors[field.id]}
+              onChange={(next) => edit({ values: { ...values, [field.id]: next } })}
             />
+          ))}
+          {verdict?.status === 'invalid' && <p role="alert">{de.bookInvalid}</p>}
+          {verdict?.status === 'failed' && <p role="alert">{de.bookFailed}</p>}
+          {verdict?.status === 'rejected' && (
+            <p role="alert">
+              {conflict
+                ? conflictText(conflict, page.timezone)
+                : verdict.detail === 'changed'
+                  ? de.bookChanged
+                  : de.bookDuplicate}
+            </p>
           )}
-        </Labelled>
-        {page.fields.map((field) => (
-          <Custom
-            key={field.id}
-            field={field}
-            value={value(field)}
-            error={errors[field.id]}
-            onChange={(next) => edit({ values: { ...values, [field.id]: next } })}
-          />
-        ))}
-        {verdict?.status === 'invalid' && <p role="alert">{de.bookInvalid}</p>}
-        {verdict?.status === 'failed' && <p role="alert">{de.bookFailed}</p>}
-        {verdict?.status === 'rejected' && (
-          <p role="alert">
-            {conflict
-              ? `${de.bookConflict}: ${period({ ...conflict, timezone: page.timezone })}${conflict.group ? ` · ${conflict.group}` : ''}`
-              : verdict.detail === 'changed'
-                ? de.bookChanged
-                : de.bookDuplicate}
-          </p>
-        )}
-        {done && (
-          <p role="status">
-            {de.bookConfirmed}: {period(done)}
-          </p>
-        )}
-        {review === 'due' && (
-          <Button type="button" onClick={() => setReview('done')}>
-            {de.review}
+          {review === 'due' && (
+            <Button type="button" onClick={() => setReview('done')}>
+              {de.review}
+            </Button>
+          )}
+          <Button type="submit" disabled={review === 'due'}>
+            {de.bookSubmit}
           </Button>
-        )}
-        <Button type="submit" disabled={review === 'due'}>
-          {de.bookSubmit}
+        </fieldset>
+        <Button
+          disabled={save.isPending}
+          variant="outline"
+          onClick={() => {
+            draft.clear()
+            setReview('new')
+            save.reset()
+          }}
+        >
+          {de.discard}
         </Button>
-      </fieldset>
-    </form>
+      </form>
+      <Own bookings={page.bookings} zone={page.timezone} />
+    </>
+  )
+}
+
+function Details({ booking }: { booking: Booking }) {
+  return (
+    <div>
+      {booking.group && <p>{booking.group}</p>}
+      <p className="whitespace-pre-wrap">{booking.purpose}</p>
+      {booking.answers.map((answer, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: Read-only rows; labels can repeat.
+        <p key={index}>
+          {answer.label}:{' '}
+          {typeof answer.value === 'boolean'
+            ? answer.value
+              ? de.bookYes
+              : de.bookNo
+            : answer.value}
+        </p>
+      ))}
+    </div>
   )
 }
 
@@ -380,19 +475,7 @@ function Own({ bookings, zone }: { bookings: Booking[]; zone: string }) {
                 {period(booking)}
                 {booking.timezone !== zone && ` (${booking.timezone})`}
               </p>
-              {booking.group && <p>{booking.group}</p>}
-              <p className="whitespace-pre-wrap">{booking.purpose}</p>
-              {booking.answers.map((answer, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: Read-only rows; labels can repeat.
-                <p key={index}>
-                  {answer.label}:{' '}
-                  {typeof answer.value === 'boolean'
-                    ? answer.value
-                      ? de.bookYes
-                      : de.bookNo
-                    : answer.value}
-                </p>
-              ))}
+              <Details booking={booking} />
             </li>
           ))}
         </ul>
@@ -408,7 +491,7 @@ export function BookingPanel({
 }: {
   id: string
   zone: string
-  initial?: typeof blank
+  initial?: typeof blankInterval
 }) {
   const query = useQuery({
     queryKey: ['session', 'bookings', id, zone],
@@ -437,7 +520,6 @@ export function BookingPanel({
   return (
     <div className="grid min-w-0 gap-5 wrap-anywhere">
       <Form key={page.draft_scope} id={id} page={page} initial={initial} />
-      <Own bookings={page.bookings} zone={page.timezone} />
     </div>
   )
 }

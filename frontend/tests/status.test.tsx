@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { StartPage } from '../src/StartPage'
+import { ServiceStatus } from '../src/ServiceStatus'
 
 // The generated client captures the transport when its module loads.
 const transport = vi.hoisted(() => {
@@ -13,7 +13,7 @@ const transport = vi.hoisted(() => {
 function openPage() {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <StartPage />
+      <ServiceStatus />
     </QueryClientProvider>,
   )
 }

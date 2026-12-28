@@ -11,8 +11,9 @@ For a disposable installation with simulated Pocket ID, install `just`, `uv`, No
 accept the local test certificate and sign in as `operators` to create a resource. Stop with
 Ctrl-C to discard the database. No real Pocket ID client or global pnpm installation is needed.
 
-Stop the simulator before running `just test` (pytest, Vitest and Playwright). Use `just test-all`
-to include a Podman image smoke test, or `just test` followed by `just smoke docker` for Docker.
+`just test` runs pytest, Vitest and Playwright with a separate simulator on port 8413.
+Use `just test-all` to include a Podman image smoke test, or `just test` followed by
+`just smoke docker` for Docker.
 Run `just` to list individual commands.
 
 For a persistent API-only installation:
@@ -42,9 +43,15 @@ For bind mounts, grant write access to the container user (UID 1000).
 
 ## German start page
 
-The runtime image serves the React page at `/` and `/status`. The page checks `/api/v1/status`
-on the same origin. A failed connection means the status is unknown, not a confirmed outage.
-The independent `/healthz` probe remains available to operators.
+The calendar opens at `/`, with public resource information below it. Use **Neue Buchung** to
+open the booking form when a resource is bookable. Use the sidebar or the bottom bar on
+small screens to switch between the calendar, resources and booking history. Organization Admins
+find administration pages under **Verwaltung** on desktop and **Menü** on mobile. Bookmark any
+page. **Konto** shows your verified email address when available. Use it to confirm your
+identity or sign out. The **Datenschutz** footer explains data use and local drafts.
+
+The footer links to `/status` for a detailed availability check. A failed connection means
+the status is unknown, not a confirmed outage. `/healthz` remains available to operators.
 
 For local development start the backend as above. In `frontend/`, use Node 24 and the pnpm
 version pinned in `package.json`:
@@ -84,7 +91,7 @@ the absolute path of `frontend/dist` before launching FastAPI. Omit it for an AP
 
 ## Pocket ID sign-in
 
-Without `RESOURCE_BOOKING_POCKET_ID`, the status page runs without sign-in. Supply this setting
+Without `RESOURCE_BOOKING_POCKET_ID`, public pages run without sign-in. Supply this setting
 as a secret JSON object with `issuer` (Pocket ID HTTPS origin), `origin` (application HTTPS
 origin), `client_id`, `client_secret` and `admin_group` (exact group name). Use origins without
 trailing slashes. Discovery must succeed at startup.
@@ -108,7 +115,7 @@ Keep callback and logout query strings out of proxy logs.
 
 ## Manage users
 
-Organization Admins open **Benutzer verwalten**. Paste up to 100 addresses separated by
+Organization Admins open **Benutzer**. Paste up to 100 addresses separated by
 commas, semicolons or newlines. Correct all numbered errors before retrying. An invitation
 sends no login email and grants no permissions. Set the name and internal note on the pending
 entry. **Zurückziehen** withdraws an unclaimed invitation.
@@ -121,7 +128,7 @@ Deleting a local account does not remove Pocket ID membership. Use suspension to
 
 ## Manage Booking Groups
 
-Open **Nutzergruppen verwalten** as an Organization Admin. Create groups, select a user or
+Open **Nutzergruppen** as an Organization Admin. Create groups, select a user or
 pending invitation, check the permitted groups and optionally choose one as the default.
 Save with **Zuordnung speichern**. This grants no resource access.
 
@@ -133,8 +140,9 @@ members explicitly after reactivation.
 
 ## Delegate resource access
 
-As an Organization Admin, choose **Identität erneut bestätigen**, then **Berechtigungen verwalten**.
-Grant **Buchen** or **Verwalten** on one resource to a user or an Access Group. Invitations
+As an Organization Admin, choose **Konto → Identität erneut bestätigen**, then **Berechtigungen**.
+Grant **Buchen** or **Verwalten** on one resource to a user or a **Zugriffsgruppe**.
+Unlike **Nutzergruppen**, these groups give members access to resources. Invitations
 take effect only once claimed. Add members manually or map an exact Pocket ID group name.
 New mappings apply at next sign-in. Removing a mapping does not remove manual memberships.
 
@@ -144,7 +152,7 @@ counts of retained commitments whose owners lost access. Revocation never cancel
 
 ## Manage resources
 
-Open **Ressourcen verwalten** as an Organization Admin. Set **Sprache und Region** and
+Open **Ressourcen** as an Organization Admin. Set **Sprache und Region** and
 **Zeitzone** for the installation. German regional formats are available for Germany, Austria
 and Switzerland. The initial timezone is UTC.
 
@@ -190,8 +198,9 @@ Open **Kalender** to see available plans. Switch between **Monat**, **Woche**, *
 **Agenda**. Small screens start with the agenda. Signed-in filters follow your account.
 **Nur meine Buchungen** hides other entries without making occupied time available.
 
-Select a free hour in **Tag** or enter a range in **Zeitraum wählen**. Times use the resource's
-timezone. Review the prefilled form before submitting. Selecting a time does not reserve it.
+Select a free hour in **Tag** or choose **Neue Buchung**. Adjust the dates and times in the same
+form as the booking details. The calendar flags known conflicts, even for filtered-out bookings.
+Selecting a time does not reserve it.
 
 ## Book a resource
 
@@ -206,12 +215,14 @@ Other end times leave that exact minute free for the next
 booking. Choose another time if the clock change skips or repeats the time you entered.
 
 Choose **Verbindlich buchen**. A conflict keeps your entries; adjust the interval and submit
-again. Confirmation appears immediately under **Buchen**. Check **Meine Buchungen** there
-before retrying an uncertain submission. Email delivery is separate from confirmation.
+again. The confirmation replaces the form. Choose **Weitere Buchung** to start afresh.
+Check **Meine Buchungen** before retrying an uncertain submission. Email delivery is separate
+from confirmation.
 
 ## Change or cancel a booking
 
-Open **Buchungsverlauf**. Before the start, an owner with current access can edit a booking or
+Open **Buchungsverlauf**. Search by purpose or Nutzergruppe, or show only current and upcoming
+bookings. Before the start, an owner with current access can edit a booking or
 confirm its cancellation. Managers can also correct past bookings, book for verified users or
 leave ownership empty. Give a reason for overrides. A cancelled booking remains in the history.
 

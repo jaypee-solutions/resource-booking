@@ -1,12 +1,11 @@
 ---
 okf_version: "0.3"
-title: Resource Booking — Knowledge Bundle
-description: >-
-  Use this bundle when planning Resource Booking features, reviewing booking rules or preparing
-  the migration from the legacy bus module.
 ---
 
 # Resource Booking — Knowledge Bundle
+
+Use this bundle when planning Resource Booking features, reviewing booking rules or preparing
+the migration from the legacy bus module.
 
 * [Resource Booking](project.md) - Product scope, current foundation and first deployment.
 * [Legacy bus module](legacy-bus-module.md) -

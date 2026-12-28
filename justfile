@@ -36,7 +36,7 @@ test-backend:
 test-frontend: _install
     cd frontend && {{pnpm}} test
 
-# Run Playwright with its own simulator. Stop just dev first.
+# Run Playwright with an isolated simulator on port 8413.
 test-browser: build _chromium
     cd frontend && {{pnpm}} test:identity
 

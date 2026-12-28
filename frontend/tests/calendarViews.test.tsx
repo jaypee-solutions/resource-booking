@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { CalendarViews } from '../src/CalendarViews'
 import { de } from '../src/de'
 import type { components } from '../src/schema'
+import { SessionState } from '../src/session'
 
 type Resource = components['schemas']['CalendarResource']
 type Entry = components['schemas']['CalendarEntry']
@@ -84,14 +85,23 @@ const free = (resource: Resource) =>
     .map((item) => item.textContent?.slice(0, 5))
 const hours = (from: number, to: number) =>
   Array.from({ length: to - from }, (_, index) => `${String(from + index).padStart(2, '0')}:00`)
-const range = () => within(screen.getByRole('form', { name: de.cvRange }))
-const fill = (label: string, value: string) =>
-  fireEvent.change(range().getByLabelText(label), { target: { value } })
-const proceed = () => fireEvent.click(range().getByRole('button', { name: de.cvContinue }))
+
+test.each([
+  ['admin', de.resources],
+  ['assigned', de.myResources],
+] as const)('offers the right empty calendar action for %s', (state, name) => {
+  render(
+    <SessionState.Provider value={state}>
+      <CalendarViews resources={[]} entries={[]} occupancy={[]} onSelect={vi.fn()} />
+    </SessionState.Provider>,
+  )
+  expect(screen.getByRole('link', { name }).getAttribute('href')).toBe('/resources')
+})
 
 test('test__calendar_views__without_resources', () => {
   show([])
   expect(screen.getByText(de.cvNoResources)).toBeTruthy()
+  expect(screen.queryByRole('link')).toBeNull()
   expect(screen.queryByRole('button')).toBeNull()
 })
 
@@ -145,7 +155,7 @@ test('test__agenda__lists_current_entries_by_local_month_with_allowed_details', 
     ],
   )
   view('agenda')
-  expect(headings()).toEqual(['Februar 2027', 'März 2027', 'April 2027', de.cvRange])
+  expect(headings()).toEqual(['Februar 2027', 'März 2027', 'April 2027'])
   expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
     `Bus (Europe/Berlin)28.02.2027 – 01.03.2027 · ${de.bookAllDay}★ ${de.cvMine}TurnenWettkampfAnhänger: ${de.bookYes}Fahrer: ${de.bookNo}Plätze: 9`,
     'Raum (America/New_York)31.03.2027, 22:00 – 31.03.2027, 23:00',
@@ -296,59 +306,47 @@ test('test__day__without_free_slots', () => {
   expect(slots(bus).getByText(de.cvNoFree)).toBeTruthy()
 })
 
-test('test__range__single_resource_needs_no_picker', () => {
-  const { select } = show([bus, hall])
-  expect(range().queryByRole('combobox')).toBeNull()
-  expect((range().getByLabelText(de.bookStartDate) as HTMLInputElement).value).toBe('01.03.2027')
-  fill(de.bookStartDate, ' 05.03.2027 ')
-  fill(de.bookEndDate, '')
-  fill(de.bookStartTime, '10:00')
-  fireEvent.click(range().getByLabelText(de.bookAllDay))
-  proceed()
-  expect(select).toHaveBeenCalledWith(bus, {
-    start_date: '05.03.2027',
-    end_date: '05.03.2027',
-    start_time: '',
-    end_time: '',
-    all_day: true,
-    open_end: false,
-  })
+test('single-resource agenda labels the plan once and opens one form without a picker', () => {
+  const { select } = show(
+    [bus],
+    [
+      entry('bus', '2027-03-02T09:00:00Z', '2027-03-02T10:00:00Z'),
+      entry('bus', '2027-03-03T09:00:00Z', '2027-03-03T10:00:00Z'),
+    ],
+  )
+  view('agenda')
+  screen.getByText('Bus · Europe/Berlin')
+  expect(screen.queryByText('Bus (Europe/Berlin)')).toBeNull()
+  expect(screen.queryByRole('combobox')).toBeNull()
+  press(de.nav.create)
+  expect(select).toHaveBeenCalledWith(
+    bus,
+    expect.objectContaining({ start_date: '01.03.2027', end_date: '' }),
+  )
 })
 
-test('test__range__picks_among_bookable_resources_and_refills_dates', () => {
+test('opens the chosen date for the selected bookable resource', () => {
   const { select } = show([bus, room, hall])
-  view('day')
   goTo('2027-03-08')
-  expect(
-    range()
-      .getAllByRole('option')
-      .map((item) => item.textContent),
-  ).toEqual(['Bus (Europe/Berlin)', 'Raum (America/New_York)'])
-  fireEvent.change(range().getByRole('combobox'), { target: { value: 'room' } })
-  fill(de.bookEndDate, '09.03.2027')
-  fill(de.bookStartTime, '10:00')
-  fill(de.bookEndTime, '12:30')
-  proceed()
-  expect(select).toHaveBeenCalledWith(room, {
-    start_date: '08.03.2027',
-    end_date: '09.03.2027',
-    start_time: '10:00',
-    end_time: '12:30',
-    all_day: false,
-    open_end: false,
-  })
+  expect(screen.getAllByRole('option').map((item) => item.textContent)).toEqual([
+    'Bus (Europe/Berlin)',
+    'Raum (America/New_York)',
+  ])
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'room' } })
+  press(de.nav.create)
+  expect(select).toHaveBeenCalledWith(room, expect.objectContaining({ start_date: '08.03.2027' }))
 })
 
 test('test__range__drops_a_resource_that_is_no_longer_bookable', () => {
   const yard: Resource = { ...bus, slug: 'yard', name: 'Hof', resource_id: 'y' }
   const { select, rerender } = show([bus, room, yard])
-  fireEvent.change(range().getByRole('combobox'), { target: { value: 'room' } })
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'room' } })
   const lost = { ...room, resource_id: null }
   rerender(
     <CalendarViews resources={[bus, lost, yard]} entries={[]} occupancy={[]} onSelect={select} />,
   )
-  proceed()
+  press(de.nav.create)
   expect(select).toHaveBeenLastCalledWith(bus, expect.anything())
   rerender(<CalendarViews resources={[lost]} entries={[]} occupancy={[]} onSelect={select} />)
-  expect(screen.queryByRole('form')).toBeNull()
+  expect(screen.queryByText(de.nav.create)).toBeNull()
 })

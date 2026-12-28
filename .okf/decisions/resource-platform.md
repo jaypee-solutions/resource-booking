@@ -3,7 +3,7 @@ type: Decision
 title: Resource booking platform
 description: Resource boundaries, Sportbus launch scope and browser deployment.
 tags: [resource, frontend, deployment]
-timestamp: "2026-12-21T00:00:00Z"
+timestamp: "2026-12-22T00:00:00Z"
 sources:
   - id: resources
     resource: https://github.com/jaypee-solutions/resource-booking/blob/main/docs/adr/0006-exclusive-resources.md
@@ -17,6 +17,9 @@ sources:
   - id: lifecycle
     resource: https://github.com/jaypee-solutions/resource-booking/blob/main/docs/adr/0017-resource-lifecycle.md
     title: Reserve resource URLs permanently and archive without rewriting history
+  - id: navigation
+    resource: https://github.com/jaypee-solutions/resource-booking/blob/main/docs/adr/0026-navigation.md
+    title: Separate booking navigation from administration
   - id: prototype
     resource: https://github.com/jaypee-solutions/resource-booking/blob/main/docs/adr/0014-prototype-boundary.md
     title: Keep booking simulations outside the deployed application
@@ -50,6 +53,13 @@ Run `pnpm generate` in `frontend/` after changing the versioned API. FastAPI exp
 with temporary storage and without provider credentials. `pnpm check:api` detects stale client
 types. Register browser paths explicitly: never return the start page for unknown API, asset or
 identity paths. Run `pnpm smoke` against the runtime image, not the Vite server.[^frontend]
+
+Open the calendar at `/` with discovery below. Keep `/status` separate. The sidebar and mobile
+bar share booking destinations. Only Organization Admins see `/manage/` destinations. Managers
+keep resource-specific controls on the resource page. Never use navigation visibility as the
+authorization check.[^navigation]
+
+[^navigation]: Separate booking navigation from administration
 
 Review booking interactions on `prototype/21-booking`, not in the production image. In its
 `frontend/` directory, install with `pnpm install --frozen-lockfile`, run `pnpm prototype` and

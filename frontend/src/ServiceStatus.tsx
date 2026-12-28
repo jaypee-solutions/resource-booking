@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { CalendarCheck, RefreshCw } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { RefreshCw } from 'lucide-react'
 import { api } from './api'
 import { Button } from './components/ui/button'
 import { de } from './de'
@@ -16,21 +15,25 @@ async function getServiceHealth({ signal }: { signal: AbortSignal }) {
   return 'unknown' as const
 }
 
-export function StartPage({ children }: { children?: ReactNode }) {
+export function ServiceStatus({ compact = false }: { compact?: boolean }) {
   const query = useQuery({
     queryKey: ['service-health'],
     queryFn: getServiceHealth,
+    refetchInterval: 60_000,
     retry: false,
     networkMode: 'always',
   })
   const state = query.isFetching ? 'pending' : query.isError || !query.data ? 'unknown' : query.data
   const [label, detail] = de[state]
+  if (compact)
+    return (
+      <a className="health-link" data-state={state} href="/status">
+        {de.title}: {label}
+      </a>
+    )
   return (
-    <main className="mx-auto mt-[clamp(2rem,15vh,10rem)] w-9/10 max-w-xl">
-      <header className="mb-7 flex items-center gap-3 text-xl font-bold">
-        <CalendarCheck aria-hidden size={36} className="text-primary" />
-        Resource Booking
-      </header>
+    <main className="page">
+      <title>{`${de.title} · Resource Booking`}</title>
       <section className="panel" aria-labelledby="heading">
         <h1 id="heading">{de.title}</h1>
         <output aria-atomic="true" data-state={state}>
@@ -46,11 +49,6 @@ export function StartPage({ children }: { children?: ReactNode }) {
           {de.check}
         </Button>
       </section>
-      {children}
-      <footer>
-        <a href="#datenschutz">{de.privacy}</a>
-        <p id="datenschutz">{de.notice}</p>
-      </footer>
     </main>
   )
 }

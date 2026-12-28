@@ -1,6 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { api } from './api'
@@ -79,13 +78,14 @@ function Invite() {
   } = useForm({ resolver: zodResolver(batch) })
   return (
     <form
-      className="grid gap-3"
+      className="admin-section"
       onSubmit={handleSubmit(({ addresses }) =>
         write.mutate(() => api.POST(users, { body: { addresses, name: '', note: '' } }), {
           onSuccess: () => reset(),
         }),
       )}
     >
+      <h2>{de.inviteTitle}</h2>
       <label className="font-semibold">
         {de.addresses}
         <textarea
@@ -121,14 +121,18 @@ function Account({ user }: { user: User }) {
     )
   }
   return (
-    <form onSubmit={handleSubmit(({ name, note }) => update(name, note, enabled))}>
-      <fieldset
-        disabled={write.isPending}
-        className="grid min-w-0 gap-3 border-t border-border pt-3"
-      >
+    <form
+      className="admin-section"
+      onSubmit={handleSubmit(({ name, note }) => update(name, note, enabled))}
+    >
+      <fieldset disabled={write.isPending} className="grid min-w-0 gap-3">
         <legend className="max-w-full break-all font-bold">{label}</legend>
-        <p>{pending ? de.waiting : enabled ? de.enabled : de.disabled}</p>
-        {user.admin && <p>{de.mapped}</p>}
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
+          <p className="rounded-full bg-background px-3 py-1 font-semibold">
+            {pending ? de.waiting : enabled ? de.enabled : de.disabled}
+          </p>
+          {user.admin && <p>{de.mapped}</p>}
+        </div>
         <label>
           {de.name}
           <input className={input} maxLength={120} {...register('name')} />
@@ -137,35 +141,40 @@ function Account({ user }: { user: User }) {
           {de.note}
           <textarea className={input} maxLength={1000} {...register('note')} />
         </label>
-        <Button type="submit">{de.save}</Button>
-        {!pending && (
+        <Button type="submit" className="sm:justify-self-start">
+          {de.save}
+        </Button>
+        <div className="mt-2 grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
+          <p className="text-sm font-bold text-muted sm:col-span-full">{de.accountActions}</p>
+          {!pending && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                if (!enabled || window.confirm(`${label}: ${de.suspendWarning}`))
+                  update(user.name, user.note, !enabled)
+              }}
+            >
+              {enabled ? de.suspend : de.activate}
+            </Button>
+          )}
           <Button
             variant="outline"
+            className="border-destructive! text-destructive! hover:bg-destructive/5!"
             onClick={() => {
-              if (!enabled || window.confirm(`${label}: ${de.suspendWarning}`))
-                update(user.name, user.note, !enabled)
+              if (window.confirm(`${label}: ${pending ? de.withdrawWarning : de.deleteWarning}`))
+                write.mutate(() => api.DELETE(account, { params: { path, query: { version } } }))
             }}
           >
-            {enabled ? de.suspend : de.activate}
+            {pending ? de.withdraw : de.remove}
           </Button>
-        )}
-        <Button
-          variant="outline"
-          className="text-destructive"
-          onClick={() => {
-            if (window.confirm(`${label}: ${pending ? de.withdrawWarning : de.deleteWarning}`))
-              write.mutate(() => api.DELETE(account, { params: { path, query: { version } } }))
-          }}
-        >
-          {pending ? de.withdraw : de.remove}
-        </Button>
+        </div>
         <Feedback write={write} />
       </fieldset>
     </form>
   )
 }
 
-function Directory() {
+export function UserManagement() {
   const query = useQuery({
     queryKey: ['session', 'users'],
     gcTime: 0,
@@ -185,23 +194,11 @@ function Directory() {
     )
   if (query.isPending) return <p role="status">{de.loadingUsers}</p>
   return (
-    <div className="grid gap-7">
+    <div className="grid min-w-0 grid-cols-1 gap-7 wrap-anywhere">
       <Invite />
       {query.data.map((user) => (
         <Account key={`${user.id}:${user.version}`} user={user} />
       ))}
-    </div>
-  )
-}
-
-export function UserManagement() {
-  const [open, setOpen] = useState(false)
-  return (
-    <div className="space-y-5">
-      <Button aria-expanded={open} onClick={() => setOpen(!open)}>
-        {de.users}
-      </Button>
-      {open && <Directory />}
     </div>
   )
 }

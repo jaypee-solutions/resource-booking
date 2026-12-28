@@ -1,5 +1,21 @@
 # Update Log
 
+## 2026-12-28
+
+* Kept only `okf_version` in the [root index](index.md) frontmatter for compatibility with the
+  v0.1 checker. The title and description remain in the body.
+
+* Clarified [receipt visibility and conflict refresh](decisions/reservation-storage.md).
+
+* Recorded [verified account display](decisions/access-and-visibility.md).
+
+* Recorded [one booking form and advisory availability](decisions/reservation-storage.md).
+
+## 2026-12-22
+
+* Recorded [calendar-first navigation](decisions/resource-platform.md), dedicated administration
+  pages and the distinction between organization and resource controls.
+
 ## 2026-12-21
 
 * Recorded [draft recovery and booking changes](decisions/reservation-storage.md),

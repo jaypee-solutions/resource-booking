@@ -3,8 +3,11 @@ type: Decision
 title: Access and visibility
 description: Pocket ID identities, local grants and resource-scoped disclosure.
 tags: [access, privacy, identity]
-timestamp: "2026-12-21T00:00:00Z"
+timestamp: "2026-12-28T00:00:00Z"
 sources:
+  - id: account
+    resource: https://github.com/jaypee-solutions/resource-booking/blob/main/docs/adr/0028-account-display.md
+    title: Show the current account without exposing provider identifiers
   - id: identity
     resource: https://github.com/jaypee-solutions/resource-booking/blob/main/docs/adr/0008-user-access.md
     title: Use Pocket ID for everyone and authorize locally
@@ -29,6 +32,12 @@ sources:
 ---
 
 # Access and visibility
+
+The account menu identifies the signed-in user by their verified local address, when present.
+Keep this in the non-cacheable session response. Never substitute a provider identifier or use
+the address to authorize actions.[^account]
+
+[^account]: Show the current account without exposing provider identifiers
 
 Pocket ID owns sign-in, email codes and passkeys. Bind invitations once by verified email, then
 use issuer and subject. Require administrator passkeys. A configured provider group bootstraps

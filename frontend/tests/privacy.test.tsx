@@ -102,7 +102,6 @@ function open() {
       <Privacy />
     </QueryClientProvider>,
   )
-  fireEvent.click(screen.getByRole('button', { name: 'Datenschutz' }))
 }
 
 const field = (name: RegExp | string) => screen.getByLabelText<HTMLInputElement>(name)
@@ -119,12 +118,15 @@ function confirmAll() {
   fireEvent.change(field('Zur Bestätigung LÖSCHEN eingeben'), { target: { value: 'LÖSCHEN' } })
 }
 
-test('loads only while open', async () => {
+test('shows retention and erasure without being opened first', async () => {
   open()
   await screen.findByLabelText(/Buchungsdaten/)
+  await screen.findByLabelText('Konto')
   screen.getByText(/45 Tage/)
-  fireEvent.click(screen.getByRole('button', { name: 'Datenschutz' }))
-  expect(screen.queryByLabelText('Konto')).toBeNull()
+  expect(
+    screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+  ).toEqual(['Aufbewahrungsfristen', 'Löschung personenbezogener Daten'])
+  expect(screen.queryByRole('button', { name: 'Datenschutz' })).toBeNull()
 })
 
 test('saves retention and asks before shortening a clock', async () => {
@@ -182,7 +184,10 @@ test('previews consequences and erases only after explicit confirmation', async 
   open()
   await screen.findByRole('option', { name: 'u2 · Einladung offen' })
   await select()
-  await screen.findByRole('heading', { name: 'Betroffene Daten: Erika · erika@example.org' })
+  await screen.findByRole('heading', {
+    level: 3,
+    name: 'Betroffene Daten: Erika · erika@example.org',
+  })
   screen.getByText('Buchungen zu anonymisieren: 2')
   screen.getByText(/^Bus: .*2027/)
   screen.getByText(/nicht rückgängig/)

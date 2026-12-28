@@ -52,6 +52,9 @@ def test__application__browser_routes(tmp_path: Path) -> None:
     with TestClient(create_app(Settings(data_dir=tmp_path, frontend_dir=site, pocket_id=None))) as client:
         assert client.get('/').text == '<main>Resource Booking</main>'
         assert client.get('/status').text == '<main>Resource Booking</main>'
+        for page in ('users', 'permissions', 'groups', 'notifications', 'audit', 'privacy'):
+            assert client.get(f'/manage/{page}').text == '<main>Resource Booking</main>'
+        assert client.get('/manage/missing').status_code == 404
         assert client.get('/api/v1/session').json() == {'state': 'disabled', 'verified': False}
         assert client.get('/login').status_code == 404
         assert client.get('/assets/app.js').text == 'export {}'

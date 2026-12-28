@@ -26,7 +26,6 @@ function open() {
       <UserManagement />
     </QueryClientProvider>,
   )
-  fireEvent.click(screen.getByText(de.users))
 }
 afterEach(() => {
   cleanup()
@@ -42,8 +41,6 @@ test('removes private data on failure and permits retry', async () => {
   screen.getByText(de.loadingUsers)
   fireEvent.click(await screen.findByText(de.check))
   await screen.findByText(de.mapped)
-  fireEvent.click(screen.getByText(de.users))
-  expect(screen.queryByText(de.mapped)).toBeNull()
 })
 
 test('explains invalid entries, preserves input and clears only a successful batch', async () => {
