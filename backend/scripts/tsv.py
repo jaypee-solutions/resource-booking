@@ -18,10 +18,11 @@ from collections import Counter
 from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, time
 from pathlib import Path
 from typing import Annotated, Literal, Self, cast
 from uuid import NAMESPACE_URL, uuid4, uuid5
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 
@@ -35,6 +36,7 @@ from pydantic import (
     Field,
     TypeAdapter,
     ValidationError,
+    field_validator,
     model_validator,
 )
 
@@ -60,6 +62,9 @@ GROUPS = (
 ZONE = 'Europe/Berlin'
 # The fixed baseline of the 2026-10-23 extract.
 BASELINE = 40
+CANDIDATE_COUNT = 14
+_LOCAL_MINUTE = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}(?::00(?:\.0+)?)?')
+_OFFSET_MINUTE = re.compile(_LOCAL_MINUTE.pattern + r'(?:Z|[+-][0-9]{2}:[0-9]{2})')
 _NAMESPACE = uuid5(NAMESPACE_URL, 'https://bus.tsv-blaichach.de/legacy')
 _COLUMNS = {'id', 'von', 'bis', 'gebucht_von', 'fahrer', 'abteilung', 'hinweis', 'angelegt_am', 'benutzer_id'}
 _INFORMATION = TypeAdapter(list[InformationItem])
@@ -108,7 +113,7 @@ class Candidate(BaseModel):
 
     model_config = ConfigDict(extra='forbid')
     email: Annotated[str, AfterValidator(_address)]
-    approved: bool
+    approved: bool = Field(strict=True)
 
 
 class Resolution(BaseModel):
@@ -117,15 +122,32 @@ class Resolution(BaseModel):
     model_config = ConfigDict(extra='forbid')
     start: AwareDatetime | None = None
     end: AwareDatetime | None = None
-    kind: Kind = 'timed'
+    kind: Kind | None = None
     driver: str | None = None
     purpose: str | None = None
     cancelled: str | None = Field(default=None, min_length=1, max_length=2000)
 
+    @field_validator('start', 'end', mode='before')
+    @classmethod
+    def offset_minute(cls, value: object) -> str:
+        # Datetime parsing accepts epoch values and truncates fractions beyond microseconds.
+        if not isinstance(value, str) or not _OFFSET_MINUTE.fullmatch(value):
+            raise ValueError('Provide a whole minute with an explicit UTC offset')
+        return value
+
     @model_validator(mode='after')
     def interval(self) -> Self:
-        if (self.start is None) != (self.end is None) or (self.start and self.end and self.end <= self.start):
+        if self.model_fields_set.isdisjoint({'start', 'end', 'kind'}):
+            return self
+        if self.start is None or self.end is None or self.kind is None:
+            raise ValueError('Correct start, end and kind together')
+        if self.end <= self.start:
             raise ValueError('Provide a positive interval')
+        zone = ZoneInfo(ZONE)
+        if self.kind != 'timed' and self.end.astimezone(zone).time() != time.min:
+            raise ValueError('Open and all-day bookings must end at exclusive local midnight')
+        if self.kind == 'all_day' and self.start.astimezone(zone).time() != time.min:
+            raise ValueError('All-day bookings must start at local midnight')
         return self
 
 
@@ -201,8 +223,10 @@ def read_mapping(path: Path) -> Mapping:
 
 def _interval(record: Record, resolution: Resolution | None) -> tuple[int, int, Kind]:
     """Convert the legacy closed local interval; 23:59 reaches the next local midnight."""
-    if resolution and resolution.start and resolution.end:
+    if resolution and resolution.start and resolution.end and resolution.kind:
         return int(resolution.start.timestamp()), int(resolution.end.timestamp()), resolution.kind
+    if not all(_LOCAL_MINUTE.fullmatch(value) for value in (record.von, record.bis)):
+        raise ValueError('Expected local times at minute precision')
     start, end = datetime.fromisoformat(record.von), datetime.fromisoformat(record.bis)
     start_time, end_time = start.strftime('%H:%M'), end.strftime('%H:%M')
     return LocalInterval(
@@ -284,10 +308,16 @@ def plan(db: sa.Connection, records: list[Record], mapping: Mapping) -> tuple[li
     return planned, problems
 
 
-def _count_problems(records: list[Record], expected: int) -> list[Problem]:
-    problems = [Problem(key, 'duplicate_id') for key, n in Counter(r.id for r in records).items() if n > 1]
-    if len(records) != expected:
-        problems.append(Problem(None, 'record_count', f'{len(records)} instead of {expected}'))
+def _baseline_problems(records: list[Record], mapping: Mapping) -> list[Problem]:
+    counts = Counter(record.id for record in records)
+    problems = [Problem(key, 'duplicate_id') for key, n in counts.items() if n > 1]
+    problems.extend(Problem(key, 'unknown_resolution') for key in mapping.resolutions if key not in counts)
+    if len(records) != BASELINE:
+        problems.append(Problem(None, 'record_count', f'{len(records)} instead of {BASELINE}'))
+    if len(mapping.users) != CANDIDATE_COUNT:
+        problems.append(Problem(None, 'candidate_count', f'{len(mapping.users)} instead of {CANDIDATE_COUNT}'))
+    if len({candidate.email for candidate in mapping.users.values()}) != len(mapping.users):
+        problems.append(Problem(None, 'duplicate_address'))
     return problems
 
 
@@ -315,16 +345,14 @@ def _conflicts(db: sa.Connection, pending: list[Planned], legacy: dict[str, int]
     return problems
 
 
-def analyze(
-    db: sa.Connection, records: list[Record], mapping: Mapping, expected: int
-) -> tuple[list[Planned], list[Problem]]:
+def analyze(db: sa.Connection, records: list[Record], mapping: Mapping) -> tuple[list[Planned], list[Problem]]:
     """Return the reservations still to import and everything that blocks importing them."""
     planned, problems = plan(db, records, mapping)
     existing = _existing(db)
     # A stored booking is never rewritten, so its source values cannot block a repeated import.
     problems = [p for p in problems if p.id is None or booking_id(p.id) not in existing]
     pending = [item for item in planned if item.booking not in existing]
-    problems += _count_problems(records, expected)
+    problems += _baseline_problems(records, mapping)
     problems += [Problem(i.record.id, 'unknown_group', 'inactive') for i in pending if not i.group_active]
     problems += _conflicts(db, pending, {booking_id(record.id): record.id for record in records})
     if pending:
@@ -337,23 +365,34 @@ def analyze(
     return pending, problems
 
 
-def _candidate(db: sa.Connection, candidate: Candidate | None) -> dict[str, object]:
+class CandidateStatus(BaseModel, frozen=True):
+    state: Literal[
+        'no_mapping', 'rejected', 'claim_required', 'bound', 'ambiguous', 'invited', 'suspended', 'not_invited'
+    ]
+    user_id: str | None = None
+
+
+def _candidate(db: sa.Connection, candidate: Candidate | None) -> CandidateStatus:
     """Describe whether a legacy user's approved address belongs to a verified personal identity."""
-    if candidate is None:
-        return {'state': 'no_mapping'}
-    if not candidate.approved:
-        return {'state': 'rejected'}
+    if candidate is None or not candidate.approved:
+        return CandidateStatus(state='no_mapping' if candidate is None else 'rejected')
     rows = db.exec_driver_sql(
-        'SELECT id,enabled,subject IS NOT NULL AS bound FROM users WHERE email=?', (candidate.email,)
+        """SELECT id,enabled,subject IS NOT NULL AS bound,
+            (SELECT action FROM user_audit WHERE target=users.id AND action IN ('claim','email.changed')
+             ORDER BY rowid DESC LIMIT 1) AS address_event
+        FROM users WHERE email=?""",
+        (candidate.email,),
     ).all()
-    bound = [row.id for row in rows if row.bound and row.enabled]
+    bound = [row for row in rows if row.bound and row.enabled]
     if len(bound) == 1:
-        return {'state': 'bound', 'user_id': bound[0]}
+        if bound[0].address_event != 'claim':
+            return CandidateStatus(state='claim_required')
+        return CandidateStatus(state='bound', user_id=bound[0].id)
     if bound:
-        return {'state': 'ambiguous'}
+        return CandidateStatus(state='ambiguous')
     if any(not row.bound for row in rows):
-        return {'state': 'invited'}
-    return {'state': 'suspended' if rows else 'not_invited'}
+        return CandidateStatus(state='invited')
+    return CandidateStatus(state='suspended' if rows else 'not_invited')
 
 
 def _owners(db: sa.Connection, records: list[Record], mapping: Mapping) -> dict[int, dict[str, object]]:
@@ -361,7 +400,8 @@ def _owners(db: sa.Connection, records: list[Record], mapping: Mapping) -> dict[
     owned = set(db.exec_driver_sql('SELECT booking_id FROM booking_intervals WHERE owner_id IS NOT NULL').scalars())
     result = {}
     for legacy_user in sorted({*mapping.users, *(record.benutzer_id for record in records)}):
-        result[legacy_user] = _candidate(db, mapping.users.get(legacy_user)) | {
+        status = _candidate(db, mapping.users.get(legacy_user))
+        result[legacy_user] = status.model_dump(exclude_none=True) | {
             'unassigned': [r.id for r in records if r.benutzer_id == legacy_user and booking_id(r.id) not in owned]
         }
     return result
@@ -374,8 +414,8 @@ def _missing_values(pending: list[Planned]) -> dict[str, list[int]]:
     }
 
 
-def review(db: sa.Connection, records: list[Record], mapping: Mapping, expected: int) -> tuple[bool, dict]:
-    pending, problems = analyze(db, records, mapping, expected)
+def review(db: sa.Connection, records: list[Record], mapping: Mapping) -> tuple[bool, dict]:
+    pending, problems = analyze(db, records, mapping)
     return not problems, {
         'records': len(records),
         'pending': [item.record.id for item in pending],
@@ -409,9 +449,9 @@ def _insert(db: sa.Connection, item: Planned, driver_version: int | None) -> Non
     )
 
 
-def import_bookings(db: sa.Connection, records: list[Record], mapping: Mapping, expected: int) -> tuple[bool, dict]:
+def import_bookings(db: sa.Connection, records: list[Record], mapping: Mapping) -> tuple[bool, dict]:
     """Import everything or nothing; already imported legacy IDs stay as they are."""
-    pending, problems = analyze(db, records, mapping, expected)
+    pending, problems = analyze(db, records, mapping)
     if not problems:
         field = _driver_field(db)
         for item in pending:
@@ -425,16 +465,19 @@ def import_bookings(db: sa.Connection, records: list[Record], mapping: Mapping, 
 
 
 def _require_admin(db: sa.Connection, user_id: str) -> None:
-    """The latest recorded sign-in of the acting account must have been as Organization Admin."""
+    """Check the latest recorded identity event; the offline tool cannot observe new provider events."""
     action = db.exec_driver_sql(
         """SELECT a.action FROM users u JOIN identity_audit a ON a.issuer=u.issuer AND a.subject=u.subject
-        WHERE u.id=? AND u.enabled AND u.admin_until>unixepoch() AND a.action IN
-            ('login.admin','login.assigned','login.unassigned','reauthenticate','reauthenticate.denied')
+        WHERE u.id=? AND u.enabled AND u.admin_until>unixepoch()
         ORDER BY a.rowid DESC LIMIT 1""",
         (user_id,),
     ).scalar_one_or_none()
     if action not in ('login.admin', 'reauthenticate'):
         raise Refused('actor: not a signed-in Organization Admin, sign in again first')
+
+
+def _blocked_assignment(problems: list[Problem]) -> tuple[bool, dict]:
+    return False, {'assigned': [], 'blockers': [vars(problem) for problem in problems]}
 
 
 def assign(
@@ -448,11 +491,13 @@ def assign(
 ) -> tuple[bool, dict]:
     """Give one reviewed and verified person their imported bookings, audited under the acting admin."""
     _require_admin(db, actor_id)
-    candidate = mapping.users.get(legacy_user)
-    if candidate is None or not candidate.approved:
+    if problems := _baseline_problems(records, mapping):
+        return _blocked_assignment(problems)
+    status = _candidate(db, mapping.users.get(legacy_user))
+    if status.state in ('no_mapping', 'rejected'):
         raise Refused('legacy user: no approved candidate address')
-    if _candidate(db, candidate).get('user_id') != user_id:
-        raise Refused('user: not a verified, enabled identity with the approved address')
+    if status.user_id != user_id:
+        raise Refused('user: expected one enabled identity with a claimed invitation for the approved address')
     if (
         user_id != actor_id
         and not db.exec_driver_sql(
@@ -461,7 +506,7 @@ def assign(
     ):
         raise Refused('user: has no access to the Sportbus')
     enabled = db.exec_driver_sql('SELECT groups_enabled FROM organization').scalar_one()
-    bookings, problems = [], []
+    bookings = []
     for record in records:
         if record.benutzer_id != legacy_user:
             continue
@@ -477,30 +522,28 @@ def assign(
         if enabled and not (row.active and row.affiliated):
             problems.append(Problem(record.id, 'affiliation', row.name))
         bookings.append((record.id, row))
-    if not problems:
-        actor = Actor(db, actor_id, verified=False, revoke=lambda _: None, admin=True)
-        for _, row in bookings:
-            db.exec_driver_sql('UPDATE booking_intervals SET owner_id=? WHERE booking_id=?', (user_id, row.booking_id))
-            db.exec_driver_sql('UPDATE bookings SET version=version+1 WHERE booking_id=?', (row.booking_id,))
-            record_event(
-                actor,
-                row.booking_id,
-                'updated',
-                user_id,
-                version=row.version + 1,
-                reason='legacy ownership review',
-                changes=json.dumps({'owner': True}),
-            )
-    return not problems, {
-        'assigned': [] if problems else [legacy_id for legacy_id, _ in bookings],
-        'blockers': [vars(problem) for problem in problems],
-    }
+    if problems:
+        return _blocked_assignment(problems)
+    actor = Actor(db, actor_id, verified=False, revoke=lambda _: None, admin=True)
+    for _, row in bookings:
+        db.exec_driver_sql('UPDATE booking_intervals SET owner_id=? WHERE booking_id=?', (user_id, row.booking_id))
+        db.exec_driver_sql('UPDATE bookings SET version=version+1 WHERE booking_id=?', (row.booking_id,))
+        record_event(
+            actor,
+            row.booking_id,
+            'updated',
+            user_id,
+            version=row.version + 1,
+            reason='legacy ownership review',
+            changes=json.dumps({'owner': True}),
+        )
+    return True, {'assigned': [legacy_id for legacy_id, _ in bookings], 'blockers': []}
 
 
-def _differences(db: sa.Connection, item: Planned) -> list[str] | None:
+def _differences(db: sa.Connection, item: Planned, mapping: Mapping) -> list[str] | None:
     """Name the parts in which the stored booking differs from its source, or `None` if it is missing."""
     row = db.exec_driver_sql(
-        """SELECT b.start_utc,b.end_utc,b.group_id,b.cancelled,d.kind,d.purpose,
+        """SELECT b.start_utc,b.end_utc,b.group_id,b.cancelled,b.owner_id,d.kind,d.purpose,
         (SELECT value FROM booking_answers WHERE booking_id=b.booking_id AND field_id=?) AS driver
         FROM booking_intervals b JOIN bookings d USING(booking_id) WHERE b.booking_id=? AND b.resource_id=?""",
         (DRIVER_ID, item.booking, RESOURCE_ID),
@@ -513,17 +556,19 @@ def _differences(db: sa.Connection, item: Planned) -> list[str] | None:
         'cancelled': bool(row.cancelled) != (item.cancelled is not None),
         'purpose': row.purpose != item.purpose,
         'driver': (json.loads(row.driver) if row.driver else '') != item.driver,
+        'owner': row.owner_id is not None
+        and row.owner_id != _candidate(db, mapping.users.get(item.record.benutzer_id)).user_id,
     }
     return [name for name, differs in compared.items() if differs]
 
 
-def reconcile(db: sa.Connection, records: list[Record], mapping: Mapping, expected: int) -> tuple[bool, dict]:
+def reconcile(db: sa.Connection, records: list[Record], mapping: Mapping) -> tuple[bool, dict]:
     """Compare every source record and the resulting occupancy with the database."""
     planned, problems = plan(db, records, mapping)
-    problems += _count_problems(records, expected)
+    problems += _baseline_problems(records, mapping)
     missing, differences, matched = [], {}, 0
     for item in planned:
-        found = _differences(db, item)
+        found = _differences(db, item, mapping)
         if found is None:
             missing.append(item.record.id)
         elif found:
@@ -627,7 +672,6 @@ def _parser() -> argparse.ArgumentParser:
             continue
         command.add_argument('--extract', type=Path, required=True, help='legacy CSV extract')
         command.add_argument('--mapping', type=Path, required=True, help='reviewed mapping (JSON)')
-        command.add_argument('--expect', type=int, default=BASELINE, help='number of source records')
         if name == 'assign':
             command.add_argument('--legacy-user', type=int, required=True)
             command.add_argument('--user', required=True, help='local ID of the verified account')
@@ -663,11 +707,11 @@ def _run(args: argparse.Namespace, data_dir: Path) -> tuple[bool, dict]:
             raise Refused('database: not initialized, run init first')
         match args.command:
             case 'review':
-                return review(db, records, mapping, args.expect)
+                return review(db, records, mapping)
             case 'import':
-                return import_bookings(db, records, mapping, args.expect)
+                return import_bookings(db, records, mapping)
             case 'reconcile':
-                return reconcile(db, records, mapping, args.expect)
+                return reconcile(db, records, mapping)
             case _:
                 return assign(
                     db, records, mapping, legacy_user=args.legacy_user, user_id=args.user, actor_id=args.actor

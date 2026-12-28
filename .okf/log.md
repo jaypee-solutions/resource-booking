@@ -2,6 +2,12 @@
 
 ## 2026-12-28
 
+* Clarified [Sportbus corrections](decisions/launch-and-migration.md): require known IDs,
+  paired endpoints and explicit kinds. Documented the provider logout limit after shutdown.
+
+* Recorded [Sportbus migration evidence](decisions/launch-and-migration.md) for baseline counts,
+  timestamp corrections, invitation claims, logout and ownership reconciliation.
+
 * Kept only `okf_version` in the [root index](index.md) frontmatter for compatibility with the
   v0.1 checker. The title and description remain in the body.
 
