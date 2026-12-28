@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { api } from './api'
 import { Button } from './components/ui/button'
 import { period } from './period'
+import { ResourcePanel } from './ResourcePanel'
 import type { paths } from './schema'
 
 const de = {
@@ -347,16 +348,16 @@ function ResourceSettings({ resource }: { resource: Resource }) {
   )
 }
 
-function Row({ delivery }: { delivery: Delivery }) {
+function Row({ delivery, heading: Heading }: { delivery: Delivery; heading: 'h3' | 'h4' }) {
   const write = useWrite()
   const title = useId()
   const { event, role, status, resource, start_utc, end_utc, timezone, recipient, error } = delivery
   const updated = delivery.updated * 1000
   return (
     <li aria-labelledby={title} className="grid min-w-0 gap-1 border-t border-border pt-3">
-      <h4 id={title} className="font-semibold">
+      <Heading id={title} className="font-semibold">
         {de.events[event]} · {de.roles[role]}
-      </h4>
+      </Heading>
       <p>
         {de.status}: {de.statuses[status]}
       </p>
@@ -448,6 +449,9 @@ function Panel({ id }: { id?: string }) {
   const shown = id === undefined ? resources : resources.filter((item) => item.id === id)
   const rows =
     id === undefined ? deliveries.data : deliveries.data.filter((item) => item.resource_id === id)
+  // A resource page already has an h2 above this section.
+  const SectionHeading = id === undefined ? 'h2' : 'h3'
+  const rowHeading = id === undefined ? 'h3' : 'h4'
   return (
     <div className="grid min-w-0 grid-cols-1 gap-5 wrap-anywhere">
       {!transport && (
@@ -455,40 +459,39 @@ function Panel({ id }: { id?: string }) {
           {de.noTransport}
         </p>
       )}
-      <p>{de.mandatory}</p>
-      <h3 className="font-bold">{de.settings}</h3>
-      {id === undefined && admin && organization !== null && (
-        <OrganizationSettings value={organization} senders={senders} />
-      )}
-      {shown.map((resource) => (
-        <ResourceSettings key={resource.id} resource={resource} />
-      ))}
-      <h3 id={heading} className="font-bold">
-        {de.deliveries}
-      </h3>
-      <p className="text-sm">{de.limit}</p>
-      {rows.length === 0 ? (
-        <p>{de.none}</p>
-      ) : (
-        <ul aria-labelledby={heading} className="grid min-w-0 gap-3">
-          {rows.map((delivery) => (
-            <Row key={delivery.id} delivery={delivery} />
-          ))}
-        </ul>
-      )}
+      <p className="admin-intro">{de.mandatory}</p>
+      <div className="admin-section grid min-w-0 gap-4">
+        <SectionHeading className="font-bold">{de.settings}</SectionHeading>
+        {id === undefined && admin && organization !== null && (
+          <OrganizationSettings value={organization} senders={senders} />
+        )}
+        {shown.map((resource) => (
+          <ResourceSettings key={resource.id} resource={resource} />
+        ))}
+      </div>
+      <div className="admin-section grid min-w-0 gap-4">
+        <SectionHeading id={heading} className="font-bold">
+          {de.deliveries}
+        </SectionHeading>
+        <p className="text-sm">{de.limit}</p>
+        {rows.length === 0 ? (
+          <p>{de.none}</p>
+        ) : (
+          <ul aria-labelledby={heading} className="grid min-w-0 gap-3">
+            {rows.map((delivery) => (
+              <Row key={delivery.id} delivery={delivery} heading={rowHeading} />
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   )
 }
 
 export function Notifications({ id }: { id?: string }) {
-  const [open, setOpen] = useState(false)
-  const panel = useId()
   return (
-    <section aria-label={de.title} className="grid min-w-0 gap-4">
-      <Button aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)}>
-        {de.open}
-      </Button>
-      <div id={panel}>{open && <Panel key={id} id={id} />}</div>
-    </section>
+    <ResourcePanel id={id} title={de.title} label={de.open}>
+      <Panel key={id} id={id} />
+    </ResourcePanel>
   )
 }

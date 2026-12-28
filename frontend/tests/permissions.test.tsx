@@ -43,7 +43,6 @@ function open() {
       <Permissions />
     </QueryClientProvider>,
   )
-  fireEvent.click(screen.getByText(de.permissions))
 }
 function section(legend: string) {
   const found = screen.getByText(legend, { selector: 'legend' }).closest('fieldset')
@@ -67,15 +66,17 @@ test('drops private data on failure, retries and shows empty state', async () =>
   fireEvent.click(await screen.findByText(de.check))
   await screen.findByText(de.permNoGroups)
   expect(screen.getByLabelText(de.permGroupName)).toBeTruthy()
-  fireEvent.click(screen.getByText(de.permissions))
-  expect(screen.queryByText(de.permNoGroups)).toBeNull()
 })
 
 test('shows readonly provider members and inherited authority explicitly', async () => {
   transport.mockResolvedValueOnce(Response.json(view))
   open()
   await screen.findAllByText(de.permMembers)
+  expect(
+    screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+  ).toEqual([de.permGroups, de.permGrants])
   const group = section('Trainer')
+  within(group).getByRole('heading', { level: 3, name: de.permMembers })
   expect(within(group).getAllByText(de.permProvider)).toHaveLength(2)
   expect(
     within(group).getAllByRole('button', { name: new RegExp(de.permRemoveMember) }),

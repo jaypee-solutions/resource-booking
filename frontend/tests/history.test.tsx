@@ -144,6 +144,30 @@ const type = (label: string, value: string) => fireEvent.change(input(label), { 
 const check = (label: string) => fireEvent.click(input(label))
 const edit = async () => fireEvent.click(await ready('Bearbeiten'))
 
+test('filters by group or purpose and excludes cancelled and past bookings from upcoming', async () => {
+  const now = Math.floor(Date.now() / 1000)
+  pages.bus = {
+    ...page,
+    bookings: [
+      { ...booking, start_utc: now - 600, end_utc: now + 3600 },
+      { ...booking, id: 'past', purpose: 'Training', group: null, end_utc: now - 60 },
+      { ...booking, id: 'cancel', purpose: 'Turnier', cancelled: true, end_utc: now + 3600 },
+    ],
+  }
+  open()
+  const search = await screen.findByRole('searchbox')
+  fireEvent.change(search, { target: { value: 'turnen' } })
+  expect(screen.queryByText('Training')).toBeNull()
+  screen.getByText('Turnier')
+  check('Nur laufende und kommende Buchungen')
+  screen.getByText('Ausflug')
+  expect(screen.queryByText('Turnier')).toBeNull()
+  fireEvent.change(search, { target: { value: 'TRAINING' } })
+  screen.getByText('Keine passenden Buchungen.')
+  check('Nur laufende und kommende Buchungen')
+  screen.getByText('Training')
+})
+
 test('lists one resource without a picker and saves an edit', async () => {
   results = [json(booking), json(booking)]
   open()
@@ -305,6 +329,19 @@ test('offers a new login when the session expired and a retry on other failures'
   await client.invalidateQueries()
   await ready(de.login)
   expect(screen.queryByText('Ausflug')).toBeNull()
+})
+
+test('keeps confirmation and focus when the upcoming filter removes a cancelled booking', async () => {
+  const active = { ...booking, end_utc: Math.floor(Date.now() / 1000) + 3600 }
+  pages.bus = { ...page, bookings: [active] }
+  results = [json({ ...active, cancelled: true })]
+  open()
+  fireEvent.click(await screen.findByLabelText('Nur laufende und kommende Buchungen'))
+  press('Stornieren')
+  pages.bus = { ...page, bookings: [{ ...active, cancelled: true, editable: false }] }
+  press('Stornierung bestätigen')
+  await screen.findByText('Keine passenden Buchungen.')
+  expect(document.activeElement).toBe(screen.getByText('Buchung storniert.'))
 })
 
 test('cancels only after confirmation and keeps the dialog for a missing reason', async () => {

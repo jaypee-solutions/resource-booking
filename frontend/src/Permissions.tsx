@@ -87,7 +87,7 @@ function Group({ view, group, send }: { view: View; group: Named; send: Send }) 
   return (
     <fieldset className="grid min-w-0 gap-3 border-t border-border pt-3">
       <legend className="max-w-full break-all font-bold">{group.label}</legend>
-      <h4 className="font-semibold">{de.permMembers}</h4>
+      <h3 className="font-semibold">{de.permMembers}</h3>
       {members.length === 0 ? (
         <p>{de.permNoMembers}</p>
       ) : (
@@ -143,7 +143,7 @@ function Group({ view, group, send }: { view: View; group: Named; send: Send }) 
           <span className="sr-only">: {group.label}</span>
         </Button>
       </form>
-      <h4 className="font-semibold">{de.permMappings}</h4>
+      <h3 className="font-semibold">{de.permMappings}</h3>
       {mappings.length === 0 ? (
         <p>{de.permNoMappings}</p>
       ) : (
@@ -222,8 +222,8 @@ function Grants({ view, send }: { view: View; send: Send }) {
     return [...rows.entries()]
   }
   return (
-    <div className="grid gap-5">
-      <h3 className="font-bold">{de.permGrants}</h3>
+    <div className="admin-section">
+      <h2>{de.permGrants}</h2>
       <form
         className="grid gap-2"
         onSubmit={submit(() =>
@@ -287,7 +287,7 @@ function Grants({ view, send }: { view: View; send: Send }) {
       {view.resources.map((item) => (
         <fieldset key={item.id} className="grid min-w-0 gap-3 border-t border-border pt-3">
           <legend className="max-w-full break-all font-bold">{item.label}</legend>
-          <h4 className="font-semibold">{de.permDirectGrants}</h4>
+          <h3 className="font-semibold">{de.permDirectGrants}</h3>
           <ul className="grid gap-2">
             {view.grants
               .filter((grant) => grant.resource_id === item.id)
@@ -315,7 +315,7 @@ function Grants({ view, send }: { view: View; send: Send }) {
                 )
               })}
           </ul>
-          <h4 className="font-semibold">{de.permEffective}</h4>
+          <h3 className="font-semibold">{de.permEffective}</h3>
           <ul className="grid gap-1">
             {authority(item.id).map(([key, row]) => (
               <li key={key} className="break-all">
@@ -330,7 +330,7 @@ function Grants({ view, send }: { view: View; send: Send }) {
   )
 }
 
-function Directory() {
+export function Permissions() {
   const [name, setName] = useState('')
   const write = useChange()
   const query = useQuery({
@@ -365,47 +365,38 @@ function Directory() {
       disabled={write.isPending}
       className="grid min-w-0 grid-cols-1 gap-7 border-0 p-0 wrap-anywhere"
     >
-      <form
-        className="grid gap-2"
-        onSubmit={submit(() => send({ kind: 'group', name: name.trim() }, () => setName('')))}
-      >
-        <label className="block font-semibold">
-          {de.permGroupName}
-          <input
-            className={field}
-            maxLength={120}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </label>
-        <Button type="submit" disabled={!name.trim()}>
-          {de.permCreateGroup}
-        </Button>
-      </form>
+      <p className="admin-intro">{de.permExplain}</p>
+      <section className="admin-section">
+        <h2>{de.permGroups}</h2>
+        <form
+          className="grid gap-2"
+          onSubmit={submit(() => send({ kind: 'group', name: name.trim() }, () => setName('')))}
+        >
+          <label className="block font-semibold">
+            {de.permGroupName}
+            <input
+              className={field}
+              maxLength={120}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+          <Button type="submit" disabled={!name.trim()}>
+            {de.permCreateGroup}
+          </Button>
+        </form>
+        {view.groups.length === 0 && <p>{de.permNoGroups}</p>}
+        {view.groups.map((group) => (
+          <Group key={group.id} view={view} group={group} send={send} />
+        ))}
+      </section>
       {write.error && (
         <p role="alert" className="text-destructive">
           {write.error instanceof Rejection ? write.error.message : de.permFailed}
         </p>
       )}
       {write.isSuccess && <p role="status">{de.saved}</p>}
-      <h3 className="font-bold">{de.permGroups}</h3>
-      {view.groups.length === 0 && <p>{de.permNoGroups}</p>}
-      {view.groups.map((group) => (
-        <Group key={group.id} view={view} group={group} send={send} />
-      ))}
       <Grants view={view} send={send} />
     </fieldset>
-  )
-}
-
-export function Permissions() {
-  const [open, setOpen] = useState(false)
-  return (
-    <div className="space-y-5">
-      <Button aria-expanded={open} onClick={() => setOpen(!open)}>
-        {de.permissions}
-      </Button>
-      {open && <Directory />}
-    </div>
   )
 }

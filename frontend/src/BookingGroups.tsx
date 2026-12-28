@@ -177,7 +177,7 @@ function Membership({ view, user, send }: { view: View; user: View['users'][numb
   )
 }
 
-function Directory() {
+export function BookingGroups() {
   const [user, setUser] = useState('')
   const write = useChange()
   const query = useQuery({
@@ -205,9 +205,9 @@ function Directory() {
       disabled={write.isPending}
       className="grid min-w-0 grid-cols-1 gap-7 border-0 p-0 wrap-anywhere"
     >
-      <p>{de.bgExplain}</p>
-      <div className="grid gap-2">
-        <h3 className="font-bold">{de.bgRequirement}</h3>
+      <p className="admin-intro">{de.bgExplain}</p>
+      <div className="admin-section">
+        <h2 className="font-bold text-lg">{de.bgRequirement}</h2>
         <p>{view.enabled ? de.bgRequired : de.bgOptional}</p>
         <Button
           variant="outline"
@@ -225,60 +225,54 @@ function Directory() {
         </p>
       )}
       {write.isSuccess && <p role="status">{de.saved}</p>}
-      <h3 className="font-bold">{de.bgGroups}</h3>
-      <NameForm
-        label={de.bgGroupName}
-        action={de.bgCreate}
-        initial=""
-        send={(name, onSuccess) => send({ version: view.version, kind: 'create', name }, onSuccess)}
-      />
-      {view.groups.length === 0 && <p>{de.bgNoGroups}</p>}
-      {view.groups.map((group) => (
-        <GroupRow
-          key={`${group.id}:${group.name}:${group.active}`}
-          view={view}
-          group={group}
-          send={send}
+      <section className="admin-section">
+        <h2>{de.bgGroups}</h2>
+        <NameForm
+          label={de.bgGroupName}
+          action={de.bgCreate}
+          initial=""
+          send={(name, onSuccess) =>
+            send({ version: view.version, kind: 'create', name }, onSuccess)
+          }
         />
-      ))}
-      <h3 className="font-bold">{de.bgMembers}</h3>
-      <Button variant="outline" onClick={() => query.refetch()}>
-        {de.bgRefresh}
-      </Button>
-      {view.users.length === 0 ? (
-        <p>{de.bgNoUsers}</p>
-      ) : (
-        <label className="block font-semibold">
-          {de.bgUser}
-          <select
-            className={field}
-            value={person?.id ?? ''}
-            onChange={(event) => setUser(event.target.value)}
-          >
-            <option value="">{de.permChoose}</option>
-            {view.users.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {person && (
-        <Membership key={`${view.version}:${person.id}`} view={view} user={person} send={send} />
-      )}
+        {view.groups.length === 0 && <p>{de.bgNoGroups}</p>}
+        {view.groups.map((group) => (
+          <GroupRow
+            key={`${group.id}:${group.name}:${group.active}`}
+            view={view}
+            group={group}
+            send={send}
+          />
+        ))}
+      </section>
+      <section className="admin-section">
+        <h2>{de.bgMembers}</h2>
+        <Button variant="outline" onClick={() => query.refetch()}>
+          {de.bgRefresh}
+        </Button>
+        {view.users.length === 0 ? (
+          <p>{de.bgNoUsers}</p>
+        ) : (
+          <label className="block font-semibold">
+            {de.bgUser}
+            <select
+              className={field}
+              value={person?.id ?? ''}
+              onChange={(event) => setUser(event.target.value)}
+            >
+              <option value="">{de.permChoose}</option>
+              {view.users.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {person && (
+          <Membership key={`${view.version}:${person.id}`} view={view} user={person} send={send} />
+        )}
+      </section>
     </fieldset>
-  )
-}
-
-export function BookingGroups() {
-  const [open, setOpen] = useState(false)
-  return (
-    <div className="space-y-5">
-      <Button aria-expanded={open} onClick={() => setOpen(!open)}>
-        {de.bookingGroups}
-      </Button>
-      {open && <Directory />}
-    </div>
   )
 }

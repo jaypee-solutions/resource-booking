@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import { de } from '../src/de'
+import { openAdmin } from './navigation'
 
 test('admin invites, edits, suspends and reactivates a verified guest', async ({
   page,
@@ -9,7 +10,7 @@ test('admin invites, edits, suspends and reactivates a verified guest', async ({
   await page.goto('/')
   await page.getByText(de.login).press('Enter')
   await page.getByRole('link', { name: 'operators' }).click()
-  await page.getByText(de.users).press('Enter')
+  await openAdmin(page, 'Benutzer')
   const addresses = page.getByLabel(de.addresses)
   await addresses.fill('Guest@example.org; guest@example.org\nbad')
   await page.getByText(de.invite).click()
@@ -39,7 +40,7 @@ test('admin invites, edits, suspends and reactivates a verified guest', async ({
     await other.getByRole('link', { name: 'guest' }).click()
     await expect(other.getByText(de.unassigned)).toBeVisible()
     await page.reload()
-    await page.getByText(de.users).click()
+    await expect(page).toHaveURL(/\/manage\/users$/)
     await expect(guest.getByLabel(de.name)).toHaveValue('Gast')
     await guest.getByText(de.suspend).click()
     await expect(guest.getByText(de.disabled)).toBeVisible()
@@ -47,9 +48,10 @@ test('admin invites, edits, suspends and reactivates a verified guest', async ({
     await expect(other.getByText(de.expired)).toBeVisible()
     await guest.getByText(de.activate).click()
     await expect(guest.getByText(de.proof)).toBeVisible()
+    await page.getByRole('button', { name: 'Konto', exact: true }).click()
     await page.getByRole('button', { name: de.verify }).click()
     await page.getByRole('link', { name: 'operators' }).click()
-    await page.getByText(de.users).click()
+    await openAdmin(page, 'Benutzer')
     await guest.getByText(de.activate).click()
     await expect(guest.getByText(de.enabled)).toBeVisible()
     await other.reload()
@@ -71,8 +73,7 @@ test.describe('booking affiliations', () => {
     await page.goto('/')
     await page.getByText(de.login).press('Enter')
     await page.getByRole('link', { name: 'operators' }).click()
-    const open = page.getByRole('button', { name: de.bookingGroups })
-    await open.press('Enter')
+    await openAdmin(page, 'Nutzergruppen')
     await expect(page.getByText(de.bgNoGroups)).toBeVisible()
     const name = page.getByLabel(de.bgGroupName, { exact: true })
     const create = page.getByRole('button', { name: de.bgCreate })
@@ -98,8 +99,7 @@ test.describe('booking affiliations', () => {
     const save = page.getByRole('button', { name: de.bgSaveMembers })
     await save.press('Enter')
     await expect(page.getByText(de.saved, { exact: true })).toBeVisible()
-    await open.tap()
-    await open.tap()
+    await page.reload()
     await users.selectOption(await admin.evaluate((option: HTMLOptionElement) => option.value))
     await expect(preferred.locator('option:checked')).toHaveText('Schule')
     await page.getByLabel(`${de.bgGroupName}: Schule`).fill('Grundschule')
@@ -130,14 +130,22 @@ for (const role of ['operators', 'unassigned', 'rejected'])
       return
     }
     const verify = page.getByRole('button', { name: 'Identität erneut bestätigen' })
+    const account = page.getByRole('button', { name: 'Konto', exact: true })
     if (role === 'operators') {
+      await account.click()
       await verify.click()
       await page.getByRole('link', { name: role }).click()
+      await account.click()
       await expect(page.getByText('Identität bestätigt')).toBeVisible()
     } else {
       await expect(page.getByText(/Kein Zugriff/)).toBeVisible()
+      await page.goto('/manage/users')
+      await expect(page.getByRole('heading', { name: de.nav.denied })).toBeVisible()
+      await expect(page.getByLabel(de.addresses)).toHaveCount(0)
+      await account.click()
       await expect(verify).toHaveCount(0)
     }
+    await expect(page.locator('#account')).toContainText(`${role}@example.org`)
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
     await page.getByRole('button', { name: 'Abmelden' }).click()
     await expect(page.getByText('Signed out')).toBeVisible()

@@ -6,6 +6,14 @@ type Interval = Pick<
   'kind' | 'timezone' | 'start_utc' | 'end_utc'
 >
 
+export function conflictText(
+  entry: Omit<Interval, 'timezone'> & { group: string | null },
+  timezone: string,
+) {
+  const group = entry.group ? ` · ${entry.group}` : ''
+  return `${de.bookConflict}: ${period({ ...entry, timezone })}${group}`
+}
+
 const zones = new Map<string, { day: Intl.DateTimeFormat; time: Intl.DateTimeFormat }>()
 
 function formats(timeZone: string) {

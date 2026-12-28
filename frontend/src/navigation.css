@@ -1,0 +1,151 @@
+@reference "./theme.css";
+
+.app-shell {
+  @apply grid min-h-dvh grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_1fr];
+}
+.skip-link {
+  @apply sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-3 focus:z-20 focus:rounded-lg focus:bg-card focus:p-3;
+}
+.masthead {
+  @apply sticky top-0 z-10 col-span-full flex min-h-16 items-center justify-between gap-2 border-b border-border bg-card px-4 sm:px-6;
+}
+.masthead > a {
+  @apply flex items-center gap-2 font-bold tracking-tight no-underline sm:text-lg;
+}
+.masthead svg,
+.rail svg {
+  @apply shrink-0;
+}
+.account-trigger {
+  @apply flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-2 text-sm font-semibold hover:bg-background;
+}
+.account-menu {
+  @apply fixed inset-auto top-15 right-3 m-0 max-h-[75dvh] w-80 max-w-[94vw] space-y-3 rounded-2xl border border-border bg-card p-5 text-sm wrap-anywhere text-foreground shadow-xl;
+}
+.account-menu button {
+  @apply w-full;
+}
+.rail {
+  @apply sticky top-16 hidden h-[calc(100dvh-4rem)] w-64 self-start overflow-y-auto border-r border-border bg-card px-3 py-4 md:block;
+}
+.rail a,
+.rail button {
+  @apply flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium text-muted no-underline hover:bg-background;
+}
+.rail a[aria-current],
+.rail .drawer-trigger[data-active="true"] {
+  @apply bg-accent font-bold text-primary;
+}
+.rail-heading,
+.rail-management > p {
+  @apply flex min-h-11 items-center justify-between pl-3 text-xs font-semibold tracking-widest text-muted uppercase;
+}
+.rail-management {
+  @apply mt-4 border-t border-border pt-3;
+}
+.rail .drawer-trigger,
+.rail small {
+  display: none;
+}
+@media (width >= 48rem) {
+  .rail[data-compact="true"] {
+    @apply w-18;
+  }
+  .rail[data-compact="true"] :is(span, p) {
+    @apply sr-only;
+  }
+  .rail[data-compact="true"] .rail-heading {
+    @apply pl-0;
+  }
+}
+.drawer {
+  @apply fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-80 max-w-[90vw] bg-card p-0 text-foreground shadow-xl backdrop:bg-black/30;
+}
+.drawer form {
+  @apply mb-4 border-b border-border pb-3 pl-3;
+}
+.workspace {
+  @apply col-start-2 flex min-w-0 flex-col px-4 pt-6 sm:px-8 sm:pt-9;
+}
+.page,
+.notice,
+.site-footer {
+  @apply mx-auto w-full max-w-3xl min-w-0 wrap-anywhere;
+}
+.page {
+  @apply grid grid-cols-1 gap-5;
+}
+.page h1 {
+  @apply m-0 text-2xl font-bold tracking-tight text-foreground sm:text-3xl;
+}
+.calendar-page {
+  @apply relative max-w-6xl;
+}
+.new-booking {
+  @apply inline-flex min-h-11 items-center justify-center gap-1 rounded-xl bg-primary px-3 text-sm font-semibold text-primary-foreground no-underline hover:bg-foreground;
+}
+@media (width >= 22rem) {
+  .booking-start > .new-booking:only-child {
+    @apply absolute top-0 right-0;
+  }
+  .calendar-page:has(.new-booking:only-child) h1 {
+    @apply flex min-h-11 items-center pr-40;
+  }
+}
+.booking-start {
+  @apply grid min-w-0 items-end gap-2 sm:grid-cols-[1fr_auto];
+}
+.booking-start:has(.new-booking:only-child) {
+  @apply contents;
+}
+.notice {
+  @apply mb-4 rounded-xl border border-border bg-card p-4 text-sm;
+}
+.site-footer {
+  @apply mt-auto flex flex-wrap items-center justify-between gap-x-4 py-6 text-sm text-muted;
+}
+.site-footer a {
+  @apply inline-flex min-h-11 items-center gap-2;
+}
+.health-link {
+  @apply no-underline hover:underline;
+}
+.health-link::before {
+  content: "";
+  @apply size-2 rounded-full bg-muted;
+}
+.health-link[data-state="healthy"]::before {
+  @apply bg-primary;
+}
+.health-link[data-state="unhealthy"]::before {
+  @apply bg-destructive;
+}
+html {
+  scroll-padding-block: 5rem;
+}
+@media (width < 48rem) {
+  .rail {
+    @apply fixed inset-x-0 bottom-0 top-auto z-10 flex h-auto w-full border-t border-r-0 p-1;
+    padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
+  }
+  .rail > a,
+  .rail .drawer-trigger {
+    @apply flex min-h-14 min-w-0 flex-1 flex-col justify-center gap-1 p-0 text-xs;
+  }
+  .rail-heading,
+  .rail-management,
+  .rail > a:has(small) span {
+    display: none;
+  }
+  .rail small {
+    @apply block text-xs;
+  }
+  .rail + .workspace {
+    padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+}
+@media (width < 30rem) {
+  .masthead:has(> form) > a span {
+    @apply sr-only;
+  }
+}

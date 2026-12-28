@@ -344,14 +344,8 @@ export function InventoryPage({ slug, children }: { slug?: string; children?: Re
     navigator.languages.find((locale) => Object.hasOwn(de.locales, locale)) ??
     inventory?.organization.language
   return (
-    <main
-      lang={language}
-      className="inventory mx-auto my-10 grid w-9/10 max-w-xl gap-5 wrap-anywhere"
-    >
-      <nav className="flex flex-wrap gap-4">
-        <a href="/">{de.home}</a>
-        {slug && <a href="/resources">{title}</a>}
-      </nav>
+    <main lang={language} className="inventory page">
+      {slug && <a href="/resources">{title}</a>}
       <h1>{title}</h1>
       {query.isError ? (
         <p role="alert">

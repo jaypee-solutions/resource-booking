@@ -94,13 +94,18 @@ function serve(overrides: Partial<typeof server> = {}) {
 const writes = () =>
   transport.mock.calls.map(([input]) => input as Request).filter((item) => item.method !== 'GET')
 
-async function open(id?: string) {
+function show(id?: string) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <Notifications id={id} />
     </QueryClientProvider>,
   )
-  fireEvent.click(screen.getByRole('button', { name: 'Benachrichtigungen' }))
+}
+const toggle = () => fireEvent.click(screen.getByRole('button', { name: 'Benachrichtigungen' }))
+// A resource page keeps the section collapsed until asked for.
+function open(id?: string) {
+  show(id)
+  if (id) toggle()
 }
 const form = async (name: string) => within(await screen.findByRole('group', { name }))
 const save = (scope: BoundFunctions<typeof queries>) =>
@@ -116,7 +121,7 @@ afterEach(() => {
 
 test('lets an administrator change organization defaults but no mandatory mail', async () => {
   serve()
-  await open()
+  open()
   screen.getByText('Benachrichtigungen werden geladen …')
   const defaultsForm = await form('Standard der Organisation')
   screen.getByText(/Pflichtnachrichten/)
@@ -159,7 +164,7 @@ test('rejects excessive input locally and explains server refusals', async () =>
         organization: { ...organization, sender: 'gone@example.org' },
       }),
   })
-  await open()
+  open()
   const defaultsForm = await form('Standard der Organisation')
   screen.getByText(/kein E-Mail-Versand/)
   const addresses = defaultsForm.getByLabelText(/Zusätzliche Empfänger \(/)
@@ -212,9 +217,21 @@ test('rejects excessive input locally and explains server refusals', async () =>
   expect(await writes()[0].json()).toMatchObject({ sender: null, addresses: [] })
 })
 
+test('reads nothing on a resource page until opened and can be collapsed again', async () => {
+  serve()
+  show('r1')
+  expect(transport).not.toHaveBeenCalled()
+  toggle()
+  await screen.findByRole('heading', { level: 3, name: 'Zustellungen' })
+  screen.getByRole('heading', { level: 3, name: 'Einstellungen' })
+  screen.getByRole('heading', { level: 4, name: 'Buchung bestätigt · Zusätzlicher Empfänger' })
+  toggle()
+  expect(screen.queryByRole('heading')).toBeNull()
+})
+
 test('limits a resource page to that resource, without organization settings', async () => {
   serve()
-  await open('r1')
+  open('r1')
   const sportbus = await form('Sportbus')
   expect(screen.queryByRole('group', { name: 'Standard der Organisation' })).toBeNull()
   expect(screen.queryByRole('group', { name: 'Halle' })).toBeNull()
@@ -248,7 +265,7 @@ test('returns a resource override to the organization default for a manager', as
     settings: () => Response.json({ ...settings, admin: false, senders: [], organization: null }),
     deliveries: () => Response.json([]),
   })
-  await open()
+  open()
   const hall = await form('Halle')
   expect(screen.queryByRole('group', { name: 'Standard der Organisation' })).toBeNull()
   screen.getByText('Keine Zustellungen vorhanden.')
@@ -260,10 +277,14 @@ test('returns a resource override to the organization default for a manager', as
 
 test('shows delivery status and queues a manual retry only for unsent mail', async () => {
   serve()
-  await open()
+  open()
   const failed = within(
     await screen.findByRole('listitem', { name: 'Buchung bestätigt · Zusätzlicher Empfänger' }),
   )
+  expect(screen.queryByRole('button', { name: 'Benachrichtigungen' })).toBeNull()
+  screen.getByRole('heading', { level: 2, name: 'Einstellungen' })
+  screen.getByRole('heading', { level: 2, name: 'Zustellungen' })
+  failed.getByRole('heading', { level: 3 })
   failed.getByText('Status: Fehlgeschlagen')
   failed.getByText('Mailserver nicht erreichbar')
   failed.getByText('Empfänger: office@example.org')
@@ -293,7 +314,7 @@ test('reports a retry that is no longer possible', async () => {
     deliveries: () => Response.json([{ ...delivery, status: 'suppressed' }]),
     write: () => Response.json({ detail: 'denied' }, { status: 403 }),
   })
-  await open()
+  open()
   fireEvent.click(await screen.findByRole('button', { name: 'Erneut senden' }))
   await screen.findByText('Erneuter Versand nicht möglich. Bitte Zugriff und Verbindung prüfen.')
 })
@@ -302,7 +323,7 @@ test.each(['settings', 'deliveries'] as const)(
   'removes private data when %s access is revoked and can reload',
   async (failing) => {
     serve()
-    await open()
+    open()
     await screen.findByText('Empfänger: office@example.org')
     server[failing] = () => Response.json({ detail: 'denied' }, { status: 403 })
     server.write = () => Response.json({ detail: 'denied' }, { status: 403 })
@@ -313,7 +334,5 @@ test.each(['settings', 'deliveries'] as const)(
     serve(defaults)
     fireEvent.click(screen.getByRole('button', { name: 'Erneut laden' }))
     await screen.findByText('Empfänger: office@example.org')
-    fireEvent.click(screen.getByRole('button', { name: 'Benachrichtigungen' }))
-    expect(screen.queryByText('Empfänger: office@example.org')).toBeNull()
   },
 )

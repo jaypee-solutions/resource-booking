@@ -17,7 +17,6 @@ const retentionKey = ['session', 'privacy', 'retention']
 const erasureKey = ['session', 'privacy', 'erasure']
 
 const text = {
-  title: 'Datenschutz',
   loading: 'Wird geladen …',
   retry: 'Erneut laden',
   failed: 'Die Anfrage ist fehlgeschlagen.',
@@ -206,10 +205,10 @@ function RetentionSettings() {
     onSettled: () => client.invalidateQueries({ queryKey: retentionKey }),
   })
   return (
-    <section className="grid min-w-0 gap-3" aria-labelledby="privacy-retention">
-      <h3 id="privacy-retention" className="font-bold text-lg">
+    <section className="admin-section" aria-labelledby="privacy-retention">
+      <h2 id="privacy-retention" className="font-bold text-lg">
         {text.retention}
-      </h3>
+      </h2>
       <p>{text.retentionHint}</p>
       {query.isPending && <p role="status">{text.loading}</p>}
       {query.isError ? (
@@ -316,9 +315,9 @@ function Review({
   return (
     <div className="grid min-w-0 gap-5">
       <section className="grid min-w-0 gap-2" aria-labelledby="privacy-affected">
-        <h4 id="privacy-affected" className="font-bold">
+        <h3 id="privacy-affected" className="font-bold">
           {text.affected}: <span className="break-all">{preview.label}</span>
-        </h4>
+        </h3>
         {preview.pending && <p>{text.pending}</p>}
         <ul className="list-disc pl-5">
           {(['bookings', 'invitations', 'grants', 'notifications', 'recipients'] as const).map(
@@ -343,9 +342,9 @@ function Review({
         )}
       </section>
       <section className="grid gap-2" aria-labelledby="privacy-consequences">
-        <h4 id="privacy-consequences" className="font-bold">
+        <h3 id="privacy-consequences" className="font-bold">
           {text.consequences}
-        </h4>
+        </h3>
         <ul className="list-disc pl-5">
           {text.effects.map((effect) => (
             <li key={effect}>{effect}</li>
@@ -444,10 +443,10 @@ function Erasure() {
     onSettled: () => client.invalidateQueries({ queryKey: ['session'] }),
   })
   return (
-    <section className="grid min-w-0 gap-3" aria-labelledby="privacy-erasure">
-      <h3 id="privacy-erasure" className="font-bold text-lg">
+    <section className="admin-section" aria-labelledby="privacy-erasure">
+      <h2 id="privacy-erasure" className="font-bold text-lg">
         {text.erasure}
-      </h3>
+      </h2>
       {users.isPending && <p role="status">{text.loading}</p>}
       {users.isError ? (
         <Unavailable error={users.error} retry={() => users.refetch()} />
@@ -501,18 +500,10 @@ function Erasure() {
 }
 
 export function Privacy() {
-  const [open, setOpen] = useState(false)
   return (
-    <div className="space-y-5">
-      <Button aria-expanded={open} onClick={() => setOpen(!open)}>
-        {text.title}
-      </Button>
-      {open && (
-        <div className="grid min-w-0 gap-7">
-          <RetentionSettings />
-          <Erasure />
-        </div>
-      )}
+    <div className="grid min-w-0 grid-cols-1 gap-7 wrap-anywhere">
+      <RetentionSettings />
+      <Erasure />
     </div>
   )
 }

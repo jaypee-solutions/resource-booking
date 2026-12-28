@@ -2,6 +2,7 @@
 
 import html
 import json
+import os
 import subprocess
 import time
 
@@ -33,7 +34,8 @@ def issue(request: _RequestObjectProxy, context: object) -> dict[str, str]:
     return {'access_token': 'opaque', 'token_type': 'Bearer', 'id_token': token}
 
 
-ORIGIN = 'https://127.0.0.1:8412'
+PORT = int(os.environ.get('IDENTITY_TEST_PORT', '8412'))
+ORIGIN = f'https://127.0.0.1:{PORT}'
 
 
 def authorize(state: str, nonce: str) -> HTMLResponse:
@@ -107,7 +109,7 @@ if __name__ == '__main__':
         uvicorn.run(
             app,
             host='127.0.0.1',
-            port=8412,
+            port=PORT,
             ssl_keyfile=str(key),
             ssl_certfile=str(cert),
             access_log=False,

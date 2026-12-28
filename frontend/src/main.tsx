@@ -1,29 +1,33 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+  useLocation,
+} from '@tanstack/react-router'
 import { createRoot } from 'react-dom/client'
+import { AppShell } from './AppShell'
 import { Calendar } from './Calendar'
 import { Discovery, ResourcePage } from './Discovery'
-import { de } from './de'
 import { cleanDrafts } from './draft'
 import { History } from './History'
 import { InventoryPage } from './InventoryPage'
-import { SessionPanel } from './SessionPanel'
-import { StartPage } from './StartPage'
+import { management } from './management'
+import { ServiceStatus } from './ServiceStatus'
 import './style.css'
 
 cleanDrafts()
-const layout = createRootRoute()
-function home() {
+function Layout() {
+  const path = useLocation({ select: (location) => location.pathname })
   return (
-    <StartPage>
-      <a className="block py-4 font-semibold" href="/calendar">
-        {de.calendar}
-      </a>
-      <Discovery />
-      <SessionPanel />
-    </StartPage>
+    <AppShell path={path}>
+      <Outlet />
+    </AppShell>
   )
 }
+const layout = createRootRoute({ component: Layout })
 const detail = createRoute({
   getParentRoute: () => layout,
   path: '/resources/$slug',
@@ -31,8 +35,20 @@ const detail = createRoute({
 })
 const router = createRouter({
   routeTree: layout.addChildren([
-    createRoute({ getParentRoute: () => layout, path: '/', component: home }),
-    createRoute({ getParentRoute: () => layout, path: '/status', component: home }),
+    createRoute({
+      getParentRoute: () => layout,
+      path: '/',
+      component: () => (
+        <Calendar>
+          <Discovery />
+        </Calendar>
+      ),
+    }),
+    createRoute({
+      getParentRoute: () => layout,
+      path: '/status',
+      component: () => <ServiceStatus />,
+    }),
     createRoute({
       getParentRoute: () => layout,
       path: '/resources',
@@ -41,6 +57,21 @@ const router = createRouter({
     createRoute({ getParentRoute: () => layout, path: '/calendar', component: Calendar }),
     createRoute({ getParentRoute: () => layout, path: '/bookings', component: History }),
     detail,
+    ...management.map(({ path, label, Page }) => {
+      return createRoute({
+        getParentRoute: () => layout,
+        path,
+        component: () => (
+          <main className="page">
+            <title>{`${label} · Resource Booking`}</title>
+            <h1>{label}</h1>
+            <div className="admin-page">
+              <Page />
+            </div>
+          </main>
+        ),
+      })
+    }),
   ]),
 })
 

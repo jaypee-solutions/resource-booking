@@ -31,7 +31,6 @@ function open() {
       <BookingGroups />
     </QueryClientProvider>,
   )
-  fireEvent.click(screen.getByText(de.bookingGroups))
 }
 async function body(call: number) {
   return (transport.mock.calls[call][0] as Request).json()
@@ -45,26 +44,20 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-test('starts collapsed, drops private data on failure, retries and shows empty states', async () => {
+test('loads at once, drops private data on failure, retries and shows empty states', async () => {
   transport
     .mockResolvedValueOnce(Response.json({}, { status: 401 }))
     .mockResolvedValueOnce(Response.json(empty))
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <BookingGroups />
-    </QueryClientProvider>,
-  )
-  expect(screen.queryByText(de.bgGroups)).toBeNull()
-  expect(transport).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByText(de.bookingGroups))
+  open()
   screen.getByText(de.bgLoading)
   fireEvent.click(await screen.findByText(de.check))
   await screen.findByText(de.bgNoGroups)
   screen.getByText(de.bgNoUsers)
   screen.getByText(de.bgExplain)
   screen.getByText(de.bgOptional)
-  fireEvent.click(screen.getByText(de.bookingGroups))
-  expect(screen.queryByText(de.bgNoGroups)).toBeNull()
+  expect(
+    screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+  ).toEqual([de.bgRequirement, de.bgGroups, de.bgMembers])
 })
 
 test('enables the requirement directly and confirms before disabling it', async () => {

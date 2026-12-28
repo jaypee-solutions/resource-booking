@@ -1,8 +1,11 @@
-import { type FormEvent, useState } from 'react'
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
+import { useContext, useState } from 'react'
+import { blankInterval, instant, overlaps, wall } from './availability'
 import { Button } from './components/ui/button'
 import { de } from './de'
 import { period } from './period'
 import type { components } from './schema'
+import { hasAccess, SessionState } from './session'
 
 type Schema = components['schemas']
 type Resource = Schema['CalendarResource']
@@ -36,35 +39,10 @@ const weekday = new Intl.DateTimeFormat('de-DE', { timeZone: 'UTC', weekday: 'sh
 const month = (date: string) => monthName.format(Date.parse(date))
 const dated = (date: string) => `${weekday.format(Date.parse(date))}, ${german(date)}`
 
-const zones = new Map<string, Intl.DateTimeFormat>()
-
-// The wall clock of an instant in a zone, as "YYYY-MM-DD HH:MM:SS".
-function wall(timeZone: string, ms: number) {
-  let format = zones.get(timeZone)
-  if (!format) {
-    format = new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short', timeStyle: 'medium' })
-    zones.set(timeZone, format)
-  }
-  return format.format(ms)
-}
-
-// The instant of a full local hour, or null if a clock change skips or repeats it.
-function instant(timeZone: string, date: string, hours: number) {
-  const local = Date.parse(date) + hours * hour
-  const read = (ms: number) => Date.parse(`${wall(timeZone, ms).replace(' ', 'T')}Z`)
-  const found = new Set(
-    [local - day, local + day]
-      .map((near) => local - (read(near) - near))
-      .filter((candidate) => read(candidate) === local),
-  )
-  const [first] = found
-  return found.size === 1 ? first : null
-}
-
 const on = (entries: Placed[], date: string) =>
   entries.filter((entry) => entry.first <= date && date <= entry.last)
 
-function Entries({ entries }: { entries: Placed[] }) {
+function Entries({ entries, showResource = true }: { entries: Placed[]; showResource?: boolean }) {
   return (
     <ul className="grid min-w-0 gap-3">
       {entries.map((entry) => (
@@ -72,10 +50,12 @@ function Entries({ entries }: { entries: Placed[] }) {
           key={`${entry.slug} ${entry.start_utc}`}
           className={`min-w-0 border-l-4 pl-3 wrap-anywhere ${entry.mine ? 'border-primary' : 'border-border'}`}
         >
-          <p className="font-semibold">
-            {entry.resource.name} ({entry.resource.timezone})
-          </p>
-          <p>{period({ ...entry, timezone: entry.resource.timezone })}</p>
+          {showResource && (
+            <p className="font-semibold">
+              {entry.resource.name} ({entry.resource.timezone})
+            </p>
+          )}
+          <p className="font-semibold">{period({ ...entry, timezone: entry.resource.timezone })}</p>
           {entry.mine && <p className="font-semibold">★ {de.cvMine}</p>}
           {entry.group && <p>{entry.group}</p>}
           {entry.purpose && <p className="whitespace-pre-wrap">{entry.purpose}</p>}
@@ -207,7 +187,9 @@ function Slots({
   onSelect: Select
 }) {
   const taken = busy.filter((entry) => entry.slug === resource.slug)
-  const hours = Array.from({ length: 25 }, (_, index) => instant(resource.timezone, date, index))
+  const hours = Array.from({ length: 25 }, (_, index) =>
+    instant(resource.timezone, date, index * 60),
+  )
   const now = Date.now()
   const free = hours.slice(0, 24).flatMap((start, index) => {
     const end = hours[index + 1]
@@ -215,7 +197,7 @@ function Slots({
       start !== null &&
       end !== null &&
       start > now &&
-      !taken.some((entry) => start < entry.end_utc * 1000 && end > entry.start_utc * 1000)
+      !taken.some((entry) => overlaps(entry, start, end))
     return open ? [index] : []
   })
   const clock = (value: number) => `${String(value % 24).padStart(2, '0')}:00`
@@ -253,7 +235,7 @@ function Slots({
   )
 }
 
-function Agenda({ entries }: { entries: Placed[] }) {
+function Agenda({ entries, resources }: { entries: Placed[]; resources: Resource[] }) {
   const now = Date.now()
   const upcoming = entries
     .filter((entry) => entry.end_utc * 1000 > now)
@@ -267,84 +249,20 @@ function Agenda({ entries }: { entries: Placed[] }) {
     else months.set(key, [entry])
   }
   // Zones differ, so a later instant can still belong to an earlier local month.
-  return [...months].sort().map(([key, found]) => (
-    <section key={key} className="grid min-w-0 gap-3">
-      <h2>{month(`${key}-01`)}</h2>
-      <Entries entries={found} />
-    </section>
-  ))
-}
-
-function Range({
-  bookable,
-  date,
-  onSelect,
-}: {
-  bookable: Resource[]
-  date: string
-  onSelect: Select
-}) {
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const data = new FormData(event.currentTarget)
-    const text = (name: string) => String(data.get(name)).trim()
-    const all_day = data.has('all_day')
-    onSelect(bookable.find((item) => item.slug === data.get('resource')) ?? bookable[0], {
-      start_date: text('start_date'),
-      end_date: text('end_date') || text('start_date'),
-      start_time: all_day ? '' : text('start_time'),
-      end_time: all_day ? '' : text('end_time'),
-      all_day,
-      open_end: false,
-    })
-  }
-  function part(name: string, label: string, hint: string, initial: string, className = '') {
-    return (
-      <label className={className}>
-        {label}
-        <input
-          name={name}
-          className={control}
-          autoComplete="off"
-          placeholder={hint}
-          defaultValue={initial}
-        />
-      </label>
-    )
-  }
-  const time = 'group-has-[input:checked]:hidden'
   return (
-    <form
-      aria-label={de.cvRange}
-      className="group grid min-w-0 gap-3 border-t border-border pt-5"
-      onSubmit={submit}
-    >
-      <h2>{de.cvRange}</h2>
-      {bookable.length > 1 && (
-        <label>
-          {de.cvResource}
-          <select name="resource" className={control}>
-            {bookable.map((item) => (
-              <option key={item.slug} value={item.slug}>
-                {item.name} ({item.timezone})
-              </option>
-            ))}
-          </select>
-        </label>
+    <>
+      {resources.length === 1 && (
+        <p className="font-semibold">
+          {resources[0].name} · {resources[0].timezone}
+        </p>
       )}
-      <label className="flex min-h-12 items-center gap-3 font-semibold">
-        <input type="checkbox" name="all_day" className="size-6 shrink-0" />
-        {de.bookAllDay}
-      </label>
-      {/* The key refills the dates when another day is shown. */}
-      <div key={date} className="grid gap-3 sm:grid-cols-2">
-        {part('start_date', de.bookStartDate, de.bookDateHint, german(date))}
-        {part('start_time', de.bookStartTime, de.bookTimeHint, '', time)}
-        {part('end_date', de.bookEndDate, de.bookDateHint, german(date))}
-        {part('end_time', de.bookEndTime, de.bookTimeHint, '', time)}
-      </div>
-      <Button type="submit">{de.cvContinue}</Button>
-    </form>
+      {[...months].sort().map(([key, found]) => (
+        <section key={key} className="grid min-w-0 gap-3">
+          <h2 className="text-sm font-bold text-muted">{month(`${key}-01`)}</h2>
+          <Entries entries={found} showResource={resources.length > 1} />
+        </section>
+      ))}
+    </>
   )
 }
 
@@ -367,7 +285,21 @@ export function CalendarViews({
       (window.matchMedia('(max-width: 639px)').matches ? 'agenda' : 'month'),
   )
   const [chosen, setChosen] = useState<string>()
-  if (resources.length === 0) return <p>{de.cvNoResources}</p>
+  const [slug, setSlug] = useState('')
+  const state = useContext(SessionState)
+  if (resources.length === 0)
+    return (
+      <div className="grid justify-items-start gap-3">
+        <p className="font-semibold">{de.cvNoResources}</p>
+        {hasAccess(state) ? (
+          <a className="new-booking" href="/resources">
+            {state === 'admin' ? de.resources : de.myResources}
+          </a>
+        ) : (
+          <p className="text-sm text-muted">{de.calendarEmptyHelp}</p>
+        )}
+      </div>
+    )
 
   const today = wall(resources[0].timezone, Date.now()).slice(0, 10)
   const date = chosen ?? today
@@ -381,6 +313,7 @@ export function CalendarViews({
     return [{ ...entry, resource, first, last: local(entry.end_utc * 1000 - 1) }]
   })
   const bookable = resources.filter((resource) => resource.resource_id !== null)
+  const target = bookable.find((resource) => resource.slug === slug) ?? bookable[0]
 
   function show(next: View) {
     localStorage.setItem(stored, next)
@@ -407,12 +340,45 @@ export function CalendarViews({
 
   return (
     <div className="grid min-w-0 gap-5">
-      <fieldset className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">
+      {target && (
+        <div className="booking-start">
+          {bookable.length > 1 && (
+            <label>
+              {de.cvResource}
+              <select
+                className={control}
+                value={target.slug}
+                onChange={(e) => setSlug(e.target.value)}
+              >
+                {bookable.map((item) => (
+                  <option key={item.slug} value={item.slug}>
+                    {item.name} ({item.timezone})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button
+            type="button"
+            className="new-booking cursor-pointer"
+            onClick={() =>
+              onSelect(target, {
+                ...blankInterval,
+                start_date: german(chosen ?? wall(target.timezone, Date.now()).slice(0, 10)),
+              })
+            }
+          >
+            <Plus aria-hidden size={18} />
+            {de.nav.create}
+          </button>
+        </div>
+      )}
+      <fieldset className="grid min-w-0 grid-cols-4 gap-1 rounded-xl bg-background p-1">
         <legend className="sr-only">{de.cvView}</legend>
         {views.map((item) => (
           <Button
             key={item}
-            className="transition-none!"
+            className="min-h-11! min-w-0 rounded-lg! border-0! px-0! py-1! text-sm transition-none!"
             variant={item === view ? 'default' : 'outline'}
             aria-pressed={item === view}
             onClick={() => show(item)}
@@ -422,21 +388,35 @@ export function CalendarViews({
         ))}
       </fieldset>
       {view === 'agenda' ? (
-        <Agenda entries={placed} />
+        <Agenda entries={placed} resources={resources} />
       ) : (
         <>
-          <div className="flex min-w-0 flex-wrap items-end gap-2">
-            <Button variant="outline" onClick={() => step(-1)}>
-              {de.cvPrevious}
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
+            <Button
+              variant="outline"
+              className="w-11 px-0!"
+              aria-label={de.cvPrevious}
+              onClick={() => step(-1)}
+            >
+              <ChevronLeft aria-hidden size={18} />
             </Button>
-            <Button variant="outline" onClick={() => setChosen(undefined)}>
+            <Button
+              variant="outline"
+              className="px-2! text-sm"
+              onClick={() => setChosen(undefined)}
+            >
               {de.cvToday}
             </Button>
-            <Button variant="outline" onClick={() => step(1)}>
-              {de.cvNext}
+            <Button
+              variant="outline"
+              className="w-11 px-0!"
+              aria-label={de.cvNext}
+              onClick={() => step(1)}
+            >
+              <ChevronRight aria-hidden size={18} />
             </Button>
-            <label className="min-w-0">
-              {de.cvDate}
+            <label className="min-w-0 grow sm:max-w-48">
+              <span className="sr-only">{de.cvDate}</span>
               <input
                 type="date"
                 className={control}
@@ -464,7 +444,6 @@ export function CalendarViews({
           )}
         </>
       )}
-      {bookable.length > 0 && <Range bookable={bookable} date={date} onSelect={onSelect} />}
     </div>
   )
 }

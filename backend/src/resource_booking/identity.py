@@ -105,10 +105,11 @@ class _Identity:
 
 
 class SessionView(BaseModel):
-    """The browser needs capabilities, not provider identifiers or tokens."""
+    """Current account and capabilities, never provider identifiers or tokens."""
 
     state: Literal['disabled', 'anonymous', 'expired', 'unassigned', 'assigned', 'admin']
     verified: bool = False
+    email: str | None = None
 
 
 @dataclass(frozen=True)
@@ -261,7 +262,7 @@ def identity_router(
     router.include_router(resources_router(authorize, site, scoped_access))
     router.include_router(fields_router(authorize, scoped_access))
 
-    @router.get('/api/v1/session')
+    @router.get('/api/v1/session', response_model_exclude_none=True)
     def session_view(request: Request, response: Response) -> SessionView:
         response.headers['Cache-Control'] = 'no-store'
         if config is None:
@@ -271,10 +272,11 @@ def identity_router(
             current = sessions.get(handle or '')
             if not current:
                 return SessionView(state='expired' if handle else 'anonymous')
-            if current.admin:
-                return SessionView(state='admin', verified=current.verified_until > time.time())
             with engine.connect() as db:
-                return SessionView(state='assigned' if has_access(db, current.user_id) else 'unassigned')
+                email = db.exec_driver_sql('SELECT email FROM users WHERE id = ?', (current.user_id,)).scalar_one()
+                if current.admin:
+                    return SessionView(state='admin', verified=current.verified_until > time.time(), email=email)
+                return SessionView(state='assigned' if has_access(db, current.user_id) else 'unassigned', email=email)
 
     if config is None:
         return router

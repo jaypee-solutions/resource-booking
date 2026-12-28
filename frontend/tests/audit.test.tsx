@@ -70,13 +70,17 @@ const view = {
   more: true,
 }
 
-function open(id?: string) {
+function show(id?: string) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <Audit id={id} />
     </QueryClientProvider>,
   )
-  fireEvent.click(screen.getByRole('button', { name: 'Änderungsprotokoll' }))
+}
+// A resource page keeps the log collapsed until asked for.
+function open(id?: string) {
+  show(id)
+  if (id) press('Änderungsprotokoll')
 }
 const asked = (call: number) =>
   Object.fromEntries(new URL((transport.mock.calls[call][0] as Request).url).searchParams)
@@ -92,11 +96,29 @@ afterEach(() => {
   transport.mockReset()
 })
 
-test('reads nothing until opened and drops entries once access fails', async () => {
+test('distinguishes permission membership from booking affiliations', async () => {
+  transport.mockResolvedValueOnce(
+    Response.json({
+      ...empty,
+      entries: [
+        { ...entry, action: 'permission.member', changes: [{ key: 'group', value: 'Leitung' }] },
+        { ...entry, action: 'booking_group.assign', changes: [{ key: 'groups', value: 'Turnen' }] },
+      ],
+    }),
+  )
+  open()
+  const [permission, assignment] = await rows()
+  within(permission).getByText('Zugriffsgruppe: Leitung')
+  within(assignment).getByText('Nutzergruppen: Turnen')
+})
+
+test('reads nothing on a resource page until opened and drops entries once access fails', async () => {
   transport
     .mockResolvedValueOnce(Response.json({ detail: 'denied' }, { status: 403 }))
     .mockResolvedValueOnce(Response.json(empty))
-  open('r1')
+  show('r1')
+  expect(transport).not.toHaveBeenCalled()
+  press('Änderungsprotokoll')
   screen.getByRole('status')
   expect((await screen.findByRole('alert')).textContent).toContain('nicht verfügbar')
   expect(screen.queryByRole('form')).toBeNull()
@@ -107,9 +129,22 @@ test('reads nothing until opened and drops entries once access fails', async () 
   expect(screen.queryByText('Keine Einträge.')).toBeNull()
 })
 
+test.each([
+  // the standalone page sits directly below the page title
+  [undefined, 2],
+  // a resource page has an h2 above the section
+  ['r1', 3],
+])('heads entries of resource %s at level %i', async (id, level) => {
+  transport.mockResolvedValueOnce(Response.json(view))
+  open(id)
+  const [grant] = await rows()
+  within(grant).getByRole('heading', { level, name: 'Ressourcenrecht geändert' })
+})
+
 test('distinguishes actor and owner and translates only coded values', async () => {
   transport.mockResolvedValueOnce(Response.json(view))
   open()
+  expect(screen.queryByRole('button', { name: 'Änderungsprotokoll' })).toBeNull()
   const [grant, booking, unknown, organization] = await rows()
   expect(asked(0)).toEqual({ offset: '0' })
   for (const shown of [

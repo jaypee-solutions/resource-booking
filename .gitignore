@@ -174,3 +174,4 @@ coverage.coverage
 # APM dependencies and generated skills
 /apm_modules/
 /.agents/skills/
+HANDOFF.md

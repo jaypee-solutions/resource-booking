@@ -72,9 +72,14 @@ const booking = {
 const json = (body: unknown, status = 200) => Response.json(body as object, { status })
 const posts: Record<string, unknown>[] = []
 
+const calendar = {
+  resources: [{ resource_id: 'bus', slug: 'sportbus', timezone: 'Europe/Berlin' }],
+  entries: [{ ...booking, slug: 'sportbus', purpose: 'Privat' }],
+}
 function serve(current: object, ...results: (Response | Error)[]) {
   transport.mockImplementation(async (input) => {
     const request = input as Request
+    if (request.url.endsWith('/calendar')) return json(calendar)
     if (request.method === 'GET') return json(current)
     posts.push(await request.json())
     const result = results.shift() as Response | Error
@@ -100,6 +105,7 @@ const ready = () => screen.findByRole('button', { name: de.bookSubmit })
 
 const stored = new Map<string, string>()
 beforeEach(() => {
+  vi.setSystemTime(new Date('2027-01-01T12:00Z'))
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => stored.get(key) ?? null,
     setItem: (key: string, value: string) => stored.set(key, value),
@@ -131,7 +137,7 @@ test('recovers only the same account after expiry and requires a reviewed submis
   await client.invalidateQueries()
   await ready()
   expect(screen.getByLabelText(de.bookPurpose)).toHaveProperty('value', '')
-  serve(page, json(booking, 201))
+  serve({ ...page, bookings: [booking] }, json(booking, 201))
   await client.invalidateQueries()
   await screen.findByText(de.restored)
   expect(screen.getByLabelText(de.bookPurpose)).toHaveProperty('value', 'Private')
@@ -193,7 +199,8 @@ test('rejects stale definitions and clears drafts across tabs and at the origina
 })
 
 test('books with all inputs, confirms, resets and uses a new request id afterwards', async () => {
-  serve(page, json(booking, 201), json(booking, 201))
+  const current = { ...page }
+  serve(current, json(booking, 201), json(booking, 201))
   await open()
   await ready()
   screen.getByText(de.bookNone)
@@ -208,10 +215,9 @@ test('books with all inputs, confirms, resets and uses a new request id afterwar
   type('Extra num', '3')
   check('Extra flag')
   type('Extra pick', 'B')
+  current.bookings = [booking]
   submit()
-  expect((await screen.findByRole('status')).textContent).toBe(
-    `${de.bookConfirmed}: 27.03.2027 – 28.03.2027 · ${de.bookAllDay}`,
-  )
+  await screen.findByText(`${de.bookConfirmed}: 27.03.2027 – 28.03.2027 · ${de.bookAllDay}`)
   expect(posts[0]).toEqual({
     request_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
     timezone: 'Europe/Berlin',
@@ -228,11 +234,110 @@ test('books with all inputs, confirms, resets and uses a new request id afterwar
     values: { text: 'Kim', num: 3, flag: true, pick: 'B' },
     versions: { text: 2, multi: 2, num: 2, flag: 2, pick: 2 },
   })
+  expect(screen.queryByLabelText(de.bookPurpose)).toBeNull()
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: /Buchung bestätigt/ }))
+  fireEvent.click(screen.getByText(de.bookAnother))
   expect(screen.getByLabelText<HTMLInputElement>(de.bookPurpose).value).toBe('')
   expect(screen.getByLabelText<HTMLSelectElement>(de.bookGroup).value).toBe('g1')
   submit()
   await waitFor(() => expect(posts).toHaveLength(2))
   expect(posts[1].request_id).not.toBe(posts[0].request_id)
+})
+
+test('does not disclose a late confirmation to a different account', async () => {
+  serve(plain)
+  const client = await open()
+  await ready()
+  const key = ['session', 'bookings', 'bus', page.timezone]
+  const next = { ...plain, draft_scope: 'other' }
+  serve(next)
+  transport.mockImplementationOnce(async () => {
+    client.setQueryData(key, next)
+    return json(booking, 201)
+  })
+  const disclosed: unknown[] = []
+  const unsubscribe = client.getQueryCache().subscribe(() => {
+    const current = client.getQueryData<typeof plain>(key)
+    if (current?.draft_scope === 'other') disclosed.push(...current.bookings)
+  })
+  submit()
+  await waitFor(() => expect(client.isMutating()).toBe(0))
+  unsubscribe()
+  expect(client.getQueryData(key)).toEqual(next)
+  expect(disclosed).toEqual([])
+  expect(screen.queryByText(/Kim|Ausflug/)).toBeNull()
+})
+
+test('never advertises a past or already starting slot as free', async () => {
+  serve(plain)
+  await open()
+  await ready()
+  type(de.bookStartDate, '01.01.27')
+  type(de.bookStartTime, '13:01')
+  await screen.findByText(de.bookAvailable)
+  type(de.bookStartTime, '13:00')
+  expect(screen.queryByText(de.bookAvailable)).toBeNull()
+  type(de.bookStartTime, '12:00')
+  expect(screen.queryByText(de.bookAvailable)).toBeNull()
+})
+
+test('refreshes receipt details and removes them when the booking leaves the active list', async () => {
+  const current = { ...page, bookings: [booking] as object[] }
+  serve(current, json(booking, 201))
+  const client = await open()
+  await ready()
+  submit()
+  await screen.findByText(de.bookAnother)
+  screen.getByText('Fahrer: Kim')
+  current.bookings = [{ ...booking, purpose: 'Training', answers: [], group: null }]
+  await client.invalidateQueries()
+  await screen.findByText('Training')
+  expect(screen.queryByText(/Kim|Turnen|Ausflug/)).toBeNull()
+  current.bookings = []
+  await client.invalidateQueries()
+  await screen.findByText(de.bookInactive)
+  expect(screen.queryByText(/Training|Buchung bestätigt/)).toBeNull()
+  screen.getByText(de.bookAnother)
+})
+
+test('refreshes a stale free slot after rejection, including when only the purpose changes', async () => {
+  serve(plain, json({ detail: booking }, 409))
+  await open()
+  await ready()
+  transport.mockResolvedValueOnce(json({ ...calendar, entries: [] }))
+  type(de.bookStartDate, '27.03.27')
+  type(de.bookStartTime, '10:00')
+  await screen.findByText(de.bookAvailable)
+  submit()
+  await screen.findByRole('alert')
+  type(de.bookPurpose, 'Training')
+  expect(screen.queryByText(de.bookAvailable)).toBeNull()
+  await screen.findByText(`${de.bookConflict}: 27.03.2027 – 28.03.2027 · Ganztägig · Turnen`)
+})
+
+test('warns before submission without exposing private details or holding adjacent time', async () => {
+  serve(plain)
+  const client = await open()
+  await ready()
+  type(de.bookStartDate, '26.03.27')
+  type(de.bookStartTime, '23:30')
+  type(de.bookEndDate, '27.03.27')
+  type(de.bookEndTime, '00:01')
+  await screen.findByText(`${de.bookConflict}: 27.03.2027 – 28.03.2027 · Ganztägig · Turnen`)
+  expect(screen.queryByText(/Privat|Kim/)).toBeNull()
+  type(de.bookEndTime, '00:00')
+  screen.getByText(de.bookAvailable)
+  type(de.bookEndTime, '00:01')
+  act(() =>
+    client.setQueryData(['session', 'calendar'], {
+      ...calendar,
+      entries: [{ ...calendar.entries[0], group: null }],
+    }),
+  )
+  await screen.findByText(`${de.bookConflict}: 27.03.2027 – 28.03.2027 · Ganztägig`)
+  act(() => client.setQueryData(['session', 'calendar'], { resources: [], entries: [] }))
+  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  expect(posts).toEqual([])
 })
 
 test('omits hidden times for open-end and all-day bookings', async () => {

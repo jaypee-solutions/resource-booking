@@ -123,14 +123,7 @@ export function ResourcePage({ slug, inline = false }: { slug: string; inline?: 
       <Content info={info} heading={inline ? 'h3' : 'h2'} />
     </section>
   )
-  return inline ? (
-    body
-  ) : (
-    <main className="mx-auto my-10 w-9/10 max-w-xl">
-      <a href="/">{de.home}</a>
-      {body}
-    </main>
-  )
+  return inline ? body : <main className="page">{body}</main>
 }
 
 export function Discovery() {

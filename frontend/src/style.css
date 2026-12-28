@@ -1,8 +1,6 @@
 @import "./theme.css";
+@import "./navigation.css";
 
-.inventory h1 {
-  @apply mb-0 text-2xl font-bold text-foreground;
-}
 .inventory h2 {
   @apply text-xl font-bold;
 }
@@ -17,9 +15,6 @@
   @apply border-t border-border pt-5;
 }
 
-h1 {
-  @apply mb-6 font-medium text-muted;
-}
 output strong {
   @apply flex items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl;
 }
@@ -37,9 +32,27 @@ output strong::before {
 output span {
   @apply mt-2 mb-8 block text-muted;
 }
-footer {
-  @apply mt-6;
+.admin-page {
+  @apply min-w-0;
 }
-footer p:not(:target) {
+.admin-page h2 {
+  @apply text-lg font-bold;
+}
+.admin-page .admin-intro {
+  @apply bg-accent text-sm;
+}
+.admin-page .admin-section {
+  @apply grid gap-4;
+}
+.admin-page [role="alert"] {
+  @apply border-l-4 border-destructive pl-3 text-destructive;
+}
+.admin-page fieldset > legend {
+  @apply wrap-anywhere;
+}
+.admin-page :is(input, select, textarea) {
+  @apply min-w-0;
+}
+#datenschutz:not(:target) {
   display: none;
 }

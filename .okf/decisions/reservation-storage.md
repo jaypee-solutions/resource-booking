@@ -3,8 +3,11 @@ type: Decision
 title: Reservation storage
 description: SQLite booking confirmation, duplicate protection and notification intent.
 tags: [sqlite, storage, booking]
-timestamp: "2026-12-21T00:00:00Z"
+timestamp: "2026-12-28T00:00:00Z"
 sources:
+  - id: journey
+    resource: https://github.com/jaypee-solutions/resource-booking/blob/main/docs/adr/0027-booking-journey.md
+    title: Keep time selection and booking details in one form
   - id: prd
     resource: https://github.com/jaypee-solutions/resource-booking/blob/main/docs/PRD.md
     title: "Resource Booking product requirements"
@@ -20,6 +23,14 @@ sources:
 ---
 
 # Reservation storage
+
+Keep one editable interval. Preview overlaps against unfiltered occupancy, showing only time
+and group. The preview cannot reserve or block time. Replace the form with a receipt only on
+successful confirmation. Refresh occupancy on conflict and read the receipt from current active
+bookings, not a retained copy of the confirmation. A cancellation or visibility change must also
+remove the affected details from an open receipt.[^journey]
+
+[^journey]: Keep time selection and booking details in one form
 
 Bind a browser draft to account, resource and operation for at most 24 hours. Require current
 access and explicit review before resubmission. Never replay a write automatically. Recheck

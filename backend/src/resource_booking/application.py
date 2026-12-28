@@ -84,6 +84,12 @@ def create_app(settings: Settings) -> FastAPI:
         @app.get('/status', include_in_schema=False)
         @app.get('/calendar', include_in_schema=False)
         @app.get('/bookings', include_in_schema=False)
+        @app.get('/manage/users', include_in_schema=False)
+        @app.get('/manage/permissions', include_in_schema=False)
+        @app.get('/manage/groups', include_in_schema=False)
+        @app.get('/manage/notifications', include_in_schema=False)
+        @app.get('/manage/audit', include_in_schema=False)
+        @app.get('/manage/privacy', include_in_schema=False)
         def start_page() -> FileResponse:
             return FileResponse(site / 'index.html', headers={'Cache-Control': 'no-cache'})
 

@@ -9,8 +9,17 @@ test('packaged start page handles refresh, keyboard retry and server-owned route
 }) => {
   await page.setViewportSize({ width: 360, height: 720 })
   await page.goto(origin)
-  await expect(page.getByRole('status')).toContainText('Verfügbar')
-  await page.goto(`${origin}/status`)
+  await expect(page.getByRole('heading', { name: 'Kalender', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Systemstatus' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Resource Booking', exact: true })).toHaveAttribute(
+    'href',
+    '/',
+  )
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+  await page.screenshot({ path: test.info().outputPath('start.png'), fullPage: true })
+  await page.getByRole('link', { name: 'Systemstatus: Verfügbar' }).click()
+  await expect(page).toHaveURL(`${origin}/status`)
   await page.reload()
   await expect(page.getByRole('status')).toContainText('Verfügbar')
   await page.route(
@@ -18,15 +27,16 @@ test('packaged start page handles refresh, keyboard retry and server-owned route
     (route) => route.fulfill({ status: 503, json: { status: 'unhealthy' } }),
     { times: 1 },
   )
-  await page.keyboard.press('Tab')
-  await expect(page.getByRole('button', { name: 'Erneut prüfen' })).toBeFocused()
-  await page.keyboard.press('Enter')
+  const retry = page.getByRole('button', { name: 'Erneut prüfen' })
+  await retry.press('Enter')
   await expect(page.getByRole('status')).toContainText('Nicht verfügbar')
-  await expect(page.getByRole('button')).toBeFocused()
+  await expect(retry).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('status')).toContainText('Verfügbar')
-  await page.getByRole('link', { name: 'Datenschutz' }).click()
+  await page.getByRole('link', { name: 'Datenschutz', exact: true }).click()
   await expect(page.getByText(/keine Anmeldung/)).toBeVisible()
+  await expect(page.getByText(/Entwürfe können persönliche Angaben/)).toBeVisible()
+  await expect(page.getByText(/Öffentliche Belegungspläne/)).toBeVisible()
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
   const health = await request.get(`${origin}/healthz`)
   expect(health.status()).toBe(200)
