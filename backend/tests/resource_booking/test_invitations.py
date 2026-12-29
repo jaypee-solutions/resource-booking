@@ -101,6 +101,27 @@ def test__invitations__mixed_batch(browser: TestClient, engine: sa.Engine, reque
     assert not claimed['pending'] and claimed['invitation'] is None
 
 
+@pytest.mark.parametrize(
+    ('unicode_result', 'ascii_result', 'expected'),
+    [
+        (page(), page('guest@xn--bcher-kva.org'), 'accepted'),
+        (page('guest@bücher.org'), page('guest@xn--bcher-kva.org'), 'accepted'),
+        (page('guest@bücher.org'), page('other@example.org', 'guest@xn--bcher-kva.org'), 'lookup_failed'),
+        (page('guest@bücher.org'), page(total=2), 'lookup_failed'),
+    ],
+)
+def test__invitations__domain_aliases(
+    browser: TestClient, engine: sa.Engine, requests_mock: Mocker, unicode_result: dict, ascii_result: dict, expected: str
+) -> None:
+    invite(browser, 'guest@bücher.org')
+    requests_mock.get(API + 'users?search=guest@bücher.org', json=unicode_result)
+    requests_mock.get(API + 'users?search=guest@xn--bcher-kva.org', json=ascii_result)
+    create = requests_mock.post(TOKENS, status_code=403)
+    process(engine, PROVIDER, SMTP_CONFIG)
+    assert status(browser) == expected
+    assert not create.called
+
+
 @pytest.mark.parametrize('bad', [page(ADDRESS, ADDRESS.upper()), page('invalid'), {}, page(number=2), page(total=2)])
 def test__invitations__unsafe_lookup(browser: TestClient, engine: sa.Engine, requests_mock: Mocker, bad: dict) -> None:
     path = invite(browser, ADDRESS)

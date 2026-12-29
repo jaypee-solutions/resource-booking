@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 
 from resource_booking import invitations
+from resource_booking.addresses import address
 
 
 class Profile(BaseModel):
@@ -72,7 +73,7 @@ def _known(db: sa.Connection, email: str) -> bool:
 
 def bind(db: sa.Connection, issuer: str, subject: str, verified_email: str | None, admin_until: int) -> str | None:
     """Only a new subject can claim. Retain observed address collisions without merging people."""
-    email = invitations.address(verified_email) if verified_email else None
+    email = address(verified_email) if verified_email else None
     account = db.exec_driver_sql('SELECT * FROM users WHERE issuer = ? AND subject = ?', (issuer, subject)).first()
     if account is None:
         if email and not _known(db, email):
@@ -112,7 +113,7 @@ def _invite(actor: Actor, batch: Invitations, provider: invitations.Provider | N
     addresses: set[str] = set()
     errors: dict[int, str] = {}
     for index, value in enumerate(batch.addresses):
-        email = invitations.address(value)
+        email = address(value)
         if not email:
             errors[index] = 'invalid'
         elif (

@@ -9,9 +9,9 @@ from uuid import UUID
 import requests
 import sqlalchemy as sa
 
-from email_validator import EmailNotValidError, validate_email
 from pydantic import BaseModel, Field, SecretStr
 
+from resource_booking.addresses import address, search_addresses
 from resource_booking.mail import SMTP, DeliveryError, compose, send
 
 # Pocket ID rounds creation to a whole second. Allow for transit and clock skew too.
@@ -30,13 +30,6 @@ type Status = Literal[
     'sending',
     'signup_sending',
 ]
-
-
-def address(value: str) -> str | None:
-    try:
-        return validate_email(value.strip().lower(), check_deliverability=False).normalized
-    except EmailNotValidError:
-        return None
 
 
 class _Account(BaseModel):
@@ -80,12 +73,20 @@ class Provider:
         )
 
     def exists(self, email: str) -> bool:
+        matches: set[str] = set()
+        for search in search_addresses(email):
+            matches.update(self._matching_ids(search, email))
+        if len(matches) > 1:
+            raise ValueError
+        return bool(matches)
+
+    def _matching_ids(self, search: str, email: str) -> set[str]:
         seen: set[str] = set()
-        matches = 0
+        matches: set[str] = set()
         number = 1
         total, size = 0, 0
         while True:
-            response = self.request('GET', 'users', params={'search': email, 'pagination[page]': number})
+            response = self.request('GET', 'users', params={'search': search, 'pagination[page]': number})
             if response.status_code != 200:
                 raise ValueError
             page = _Page.model_validate_json(response.content, strict=True)
@@ -105,13 +106,11 @@ class Provider:
                 if user.id in seen or (user.email is not None and not normalized):
                     raise ValueError
                 seen.add(user.id)
-                matches += normalized == email
+                if normalized == email:
+                    matches.add(user.id)
             if number == info.totalPages:
-                break
+                return matches
             number += 1
-        if matches > 1:
-            raise ValueError
-        return matches == 1
 
 
 def enqueue(db: sa.Connection, user_id: str, issuer: str, email: str) -> None:
