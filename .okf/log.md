@@ -2,6 +2,8 @@
 
 ## 2026-12-29
 
+* Removed template PyPI publishing from the [release process](decisions/launch-and-migration.md).
+
 * Recorded [tested image publication and AX41 promotion](decisions/launch-and-migration.md).
 
 * Recorded [TSV branding](decisions/launch-and-migration.md), local preview and separation from
