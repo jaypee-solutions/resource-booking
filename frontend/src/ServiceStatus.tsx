@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { api } from './api'
+import { appName } from './brand'
 import { Button } from './components/ui/button'
 import { de } from './de'
 
@@ -33,7 +34,7 @@ export function ServiceStatus({ compact = false }: { compact?: boolean }) {
     )
   return (
     <main className="page">
-      <title>{`${de.title} · Resource Booking`}</title>
+      <title>{`${de.title} · ${appName}`}</title>
       <section className="panel" aria-labelledby="heading">
         <h1 id="heading">{de.title}</h1>
         <output aria-atomic="true" data-state={state}>

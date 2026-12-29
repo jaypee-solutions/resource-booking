@@ -6,6 +6,7 @@ import { Audit } from './Audit'
 import { api } from './api'
 import { BookingFields } from './BookingFields'
 import { Bookings } from './Bookings'
+import { appName } from './brand'
 import { Button } from './components/ui/button'
 import { de } from './de'
 import { Notifications } from './Notifications'
@@ -318,7 +319,7 @@ function Detail({ item, inventory }: { item: Item; inventory: Inventory }) {
 export function InventoryPage({ slug, children }: { slug?: string; children?: ReactNode }) {
   useEffect(() => {
     const original = document.title
-    document.title = `${de.resources} · Resource Booking`
+    document.title = `${de.resources} · ${appName}`
     return () => {
       document.title = original
     }

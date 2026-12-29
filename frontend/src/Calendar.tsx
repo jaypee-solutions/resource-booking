@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import { api } from './api'
 import { BookingPanel } from './Bookings'
+import { appName } from './brand'
 import { CalendarViews } from './CalendarViews'
 import { Button } from './components/ui/button'
 import { de } from './de'
@@ -128,7 +129,7 @@ export function Calendar({ children }: { children?: ReactNode }) {
   const query = useCalendar()
   return (
     <main className="page calendar-page">
-      <title>{`${de.calendar} · Resource Booking`}</title>
+      <title>{`${de.calendar} · ${appName}`}</title>
       <h1>{de.calendar}</h1>
       {query.isError ? (
         <p role="alert">

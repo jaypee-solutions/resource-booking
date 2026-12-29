@@ -12,8 +12,12 @@ accept the local test certificate and sign in as `operators` to create a resourc
 Ctrl-C to discard the database. No real Pocket ID client or global pnpm installation is needed.
 
 `just test` runs pytest, Vitest and Playwright with a separate simulator on port 8413.
-Use `just test-all` to include a Podman image smoke test, or `just test` followed by
-`just smoke docker` for Docker.
+Use `just test-all` to include packaged acceptance with Podman, or `just test` followed by
+`just smoke docker` for Docker. `just smoke` runs the packaged gate alone. It uses loopback
+port 8414, synthetic accounts, a local mail sink and disposable volumes. It exercises the
+runtime image, replaces the container, then restores an earlier snapshot with a later erasure.
+It does not prove live identity, delivery or backup scheduling. Use the
+[Sportbus cutover checklist](docs/deployments/tsv-cutover.md) for operator evidence.
 Run `just` to list individual commands.
 
 For a persistent API-only installation:
@@ -298,6 +302,13 @@ From the repository root, install or refresh hooks after migration with
 `uv run --directory backend pre-commit run --all-files --hook-stage manual` to run them on demand.
 
 ## Releasing
+
+A new `vX.Y.Z` tag on a commit reachable from `main` also runs the independent image workflow.
+It publishes the tested Linux amd64 `app-run` image to
+`ghcr.io/jaypee-solutions/resource-booking:vX.Y.Z`. Allow the repository's Actions token to
+write the package and protect release tags. For a private package grant the AX41 host read
+access. Copy the digest from the workflow summary into the AX41 deployment review.
+[Publishing does not deploy](docs/adr/0032-image-promotion.md).
 
 Pushing a tag triggers `.github/workflows/release.yaml`, which creates a GitHub release with
 generated notes and publishes to PyPI with `uv build` / `uv publish` from `backend/`.

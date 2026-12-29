@@ -81,6 +81,12 @@
 .calendar-page {
   @apply relative max-w-6xl;
 }
+.calendar-stepper {
+  @apply flex rounded-xl border border-border text-sm font-semibold;
+}
+.calendar-stepper button {
+  @apply grid min-h-11 min-w-11 cursor-pointer place-items-center rounded-xl hover:bg-background;
+}
 .new-booking {
   @apply inline-flex min-h-11 items-center justify-center gap-1 rounded-xl bg-primary px-3 text-sm font-semibold text-primary-foreground no-underline hover:bg-foreground;
 }
@@ -145,6 +151,11 @@ html {
   }
 }
 @media (width < 30rem) {
+  .masthead:has(> form) > a:has(svg) span {
+    @apply sr-only;
+  }
+}
+@media (width < 22.5rem) {
   .masthead:has(> form) > a span {
     @apply sr-only;
   }

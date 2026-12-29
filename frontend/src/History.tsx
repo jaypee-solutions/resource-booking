@@ -3,6 +3,7 @@ import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react'
 import { z } from 'zod'
 import { api } from './api'
 import { blankInterval } from './availability'
+import { appName } from './brand'
 import { Button } from './components/ui/button'
 import { de } from './de'
 import { useDraft } from './draft'
@@ -929,7 +930,7 @@ function Resources() {
 export function History() {
   return (
     <main className="page">
-      <title>{`${text.title} · Resource Booking`}</title>
+      <title>{`${text.title} · ${appName}`}</title>
       <h1 className="text-2xl font-bold">{text.title}</h1>
       <section className="panel grid min-w-0 gap-4 wrap-anywhere">
         <Resources />

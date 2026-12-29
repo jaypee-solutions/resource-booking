@@ -1,6 +1,19 @@
 # Update Log
 
+## 2026-12-29
+
+* Recorded [tested image publication and AX41 promotion](decisions/launch-and-migration.md).
+
+* Recorded [TSV branding](decisions/launch-and-migration.md), local preview and separation from
+  generic installations.
+
+* Chose `buchen.tsv-blaichach.de` as the [TSV booking origin](decisions/launch-and-migration.md)
+  and kept the migration UUID namespace independent of the public URL.
+
 ## 2026-12-28
+
+* Recorded [packaged acceptance and cutover](decisions/launch-and-migration.md), including
+  recovery after erasure, approval gates, freeze handling and month-one measurements.
 
 * Clarified [Sportbus corrections](decisions/launch-and-migration.md): require known IDs,
   paired endpoints and explicit kinds. Documented the provider logout limit after shutdown.

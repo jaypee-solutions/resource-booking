@@ -1,0 +1,22 @@
+name: Set up frontend
+description: Install the locked pnpm dependencies and optionally Playwright Chromium.
+inputs:
+  chromium:
+    description: Install Chromium and its system dependencies
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+    - uses: pnpm/action-setup@v6
+      with:
+        package_json_file: frontend/package.json
+    - shell: bash
+      working-directory: frontend
+      run: pnpm install --frozen-lockfile
+    - if: inputs.chromium == 'true'
+      shell: bash
+      working-directory: frontend
+      run: pnpm exec playwright install --with-deps chromium --only-shell

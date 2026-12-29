@@ -5,6 +5,9 @@ import { openAdmin } from './navigation'
 
 test.use({ hasTouch: true })
 
+const brand =
+  process.env.VITE_BOOKING_THEME === 'tsv' ? 'TSV Blaichach Buchung' : 'Resource Booking'
+
 async function publishRoom(page: Page, browser: Browser) {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
@@ -174,7 +177,7 @@ test('configure room and vehicle, archive and delegate one resource', async ({
   await page.getByRole('link', { name: 'operators' }).click()
   await page.getByRole('link', { name: 'Ressourcen', exact: true }).press('Enter')
   await expect(page.getByText(de.empty)).toBeVisible()
-  await expect(page).toHaveTitle(`${de.resources} · Resource Booking`)
+  await expect(page).toHaveTitle(`${de.resources} · ${brand}`)
   const defaults = page.locator('form').filter({ has: page.getByLabel(de.language) })
   await defaults.getByLabel(de.language).selectOption('de-AT')
   await defaults.getByLabel(de.timezone).selectOption('Europe/Vienna')
@@ -226,7 +229,7 @@ test('configure room and vehicle, archive and delegate one resource', async ({
   await expect(page.getByText(de.bookable)).toBeVisible()
   expect((await request.get('/resources/studio')).status()).toBe(404)
   expect((await page.request.get('/resources/unknown')).status()).toBe(404)
-  await page.getByRole('link', { name: 'Resource Booking', exact: true }).click()
+  await page.getByRole('link', { name: brand, exact: true }).click()
   await page.getByRole('button', { name: 'Konto', exact: true }).tap()
   await page.getByRole('button', { name: de.verify }).press('Enter')
   await page.getByRole('link', { name: 'operators' }).click()

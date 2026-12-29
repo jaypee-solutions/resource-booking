@@ -40,16 +40,6 @@ test-frontend: _install
 test-browser: build _chromium
     cd frontend && {{pnpm}} test:identity
 
-# Build and smoke-test the runtime image. Use `just smoke docker` for Docker.
+# Exercise the packaged app, container replacement and recovery. Use `just smoke docker` for Docker.
 smoke $engine='podman': _chromium
-    #!/usr/bin/env bash
-    set -euo pipefail
-    image=resource-booking:smoke
-    "$engine" build -f Containerfile --target app-run -t "$image" .
-    container=$("$engine" run -d -p 127.0.0.1::8000 "$image")
-    trap '"$engine" rm -fv "$container" >/dev/null' EXIT
-    "$engine" exec "$container" sh -c 'test "$(id -u)" != 0 && ! command -v node'
-    export BASE_URL="http://$("$engine" port "$container" 8000/tcp)"
-    curl --retry 6 --retry-all-errors --fail "$BASE_URL/healthz"
-    cd frontend
-    {{pnpm}} smoke
+    bash scripts/packaged-acceptance.sh "$engine"

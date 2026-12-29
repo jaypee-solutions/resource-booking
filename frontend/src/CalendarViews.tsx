@@ -373,59 +373,59 @@ export function CalendarViews({
           </button>
         </div>
       )}
-      <fieldset className="grid min-w-0 grid-cols-4 gap-1 rounded-xl bg-background p-1">
-        <legend className="sr-only">{de.cvView}</legend>
-        {views.map((item) => (
-          <Button
-            key={item}
-            className="min-h-11! min-w-0 rounded-lg! border-0! px-0! py-1! text-sm transition-none!"
-            variant={item === view ? 'default' : 'outline'}
-            aria-pressed={item === view}
-            onClick={() => show(item)}
-          >
-            {de.cvViews[item]}
-          </Button>
-        ))}
-      </fieldset>
+      <div className="@container">
+        <div className="flex flex-col gap-3 @2xl:flex-row @2xl:items-center @2xl:justify-between">
+          <fieldset className="grid w-full max-w-80 min-w-0 grid-cols-4 rounded-xl bg-background p-1 text-sm">
+            <legend className="sr-only">{de.cvView}</legend>
+            {views.map((item) => (
+              <button
+                type="button"
+                key={item}
+                className={`min-h-11 cursor-pointer rounded-lg ${
+                  item === view
+                    ? 'bg-primary font-bold text-primary-foreground'
+                    : 'font-medium text-muted hover:bg-card hover:text-foreground'
+                }`}
+                aria-pressed={item === view}
+                onClick={() => show(item)}
+              >
+                {de.cvViews[item]}
+              </button>
+            ))}
+          </fieldset>
+          {view !== 'agenda' && (
+            <div className="flex w-full max-w-80 flex-wrap items-center gap-2">
+              <div className="calendar-stepper">
+                <button type="button" aria-label={de.cvPrevious} onClick={() => step(-1)}>
+                  <ChevronLeft aria-hidden size={18} />
+                </button>
+                <button type="button" onClick={() => setChosen(undefined)}>
+                  {de.cvToday}
+                </button>
+                <button type="button" aria-label={de.cvNext} onClick={() => step(1)}>
+                  <ChevronRight aria-hidden size={18} />
+                </button>
+              </div>
+              <label className="min-w-0 flex-1 basis-36">
+                <span className="sr-only">{de.cvDate}</span>
+                <input
+                  type="date"
+                  className="block min-h-11 w-full min-w-0 rounded-xl border border-border px-2"
+                  value={date}
+                  onChange={(event) => setChosen(event.target.value || undefined)}
+                />
+              </label>
+            </div>
+          )}
+        </div>
+      </div>
       {view === 'agenda' ? (
         <Agenda entries={placed} resources={resources} />
       ) : (
         <>
-          <div className="flex min-w-0 flex-wrap items-center gap-1">
-            <Button
-              variant="outline"
-              className="w-11 px-0!"
-              aria-label={de.cvPrevious}
-              onClick={() => step(-1)}
-            >
-              <ChevronLeft aria-hidden size={18} />
-            </Button>
-            <Button
-              variant="outline"
-              className="px-2! text-sm"
-              onClick={() => setChosen(undefined)}
-            >
-              {de.cvToday}
-            </Button>
-            <Button
-              variant="outline"
-              className="w-11 px-0!"
-              aria-label={de.cvNext}
-              onClick={() => step(1)}
-            >
-              <ChevronRight aria-hidden size={18} />
-            </Button>
-            <label className="min-w-0 grow sm:max-w-48">
-              <span className="sr-only">{de.cvDate}</span>
-              <input
-                type="date"
-                className={control}
-                value={date}
-                onChange={(event) => setChosen(event.target.value || undefined)}
-              />
-            </label>
-          </div>
-          <h2 aria-live="polite">{title}</h2>
+          <h2 className="text-xl" aria-live="polite">
+            {title}
+          </h2>
           {view === 'month' && <Month date={date} entries={placed} open={open} />}
           {view === 'week' && <Week date={date} entries={placed} open={open} />}
           {view === 'day' && (

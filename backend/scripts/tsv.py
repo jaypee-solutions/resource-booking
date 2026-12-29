@@ -65,6 +65,7 @@ BASELINE = 40
 CANDIDATE_COUNT = 14
 _LOCAL_MINUTE = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}(?::00(?:\.0+)?)?')
 _OFFSET_MINUTE = re.compile(_LOCAL_MINUTE.pattern + r'(?:Z|[+-][0-9]{2}:[0-9]{2})')
+# Permanent UUID seed, not the deployment origin. Changing it breaks repeat imports (ADR 0031).
 _NAMESPACE = uuid5(NAMESPACE_URL, 'https://bus.tsv-blaichach.de/legacy')
 _COLUMNS = {'id', 'von', 'bis', 'gebucht_von', 'fahrer', 'abteilung', 'hinweis', 'angelegt_am', 'benutzer_id'}
 _INFORMATION = TypeAdapter(list[InformationItem])

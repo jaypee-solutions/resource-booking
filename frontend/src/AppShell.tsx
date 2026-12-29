@@ -1,6 +1,5 @@
 import {
   Boxes,
-  CalendarCheck,
   CalendarDays,
   ChevronDown,
   CircleUserRound,
@@ -12,6 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { HomeLink } from './brand'
 import { Button } from './components/ui/button'
 import { de } from './de'
 import { cleanDrafts } from './draft'
@@ -168,10 +168,7 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
         {de.nav.skip}
       </a>
       <header className="masthead">
-        <a href="/" aria-label="Resource Booking">
-          <CalendarCheck aria-hidden size={26} />
-          <span>Resource Booking</span>
-        </a>
+        <HomeLink />
         {session && <Account {...session} />}
       </header>
       {assigned && <Navigation admin={admin} path={path} />}
