@@ -9,7 +9,9 @@ and a personal Pocket ID account. Authentication proves identity, not booking ri
 user without a grant gets only public access and a clear denial for restricted operations
 (“Kein Zugriff” in German). Never reveal protected data in the denial.
 
-- Use OIDC authorization code with S256 PKCE, a confidential client, trusted HTTPS discovery,
+- Default to confidential client authentication. Only an explicit public registration may omit
+  the secret. Require PKCE at the provider. Always use server-side code exchange with a fresh
+  verifier and S256, never fall back to `plain` or retry without PKCE. Use trusted HTTPS discovery,
   single-use browser-bound state and nonce. Verify signature, issuer, audience, authorized party,
   subject, nonce and expiry. Reject invalid claims. Use the pair `(issuer, sub)` as the stable key.
 - Request `openid`, `email` and `groups` for identity, verified invitations and group mappings.

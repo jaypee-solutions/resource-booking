@@ -1,5 +1,7 @@
 """Disposable TLS front door, signed test issuer and SMTP sink for the packaged app only."""
 
+import base64
+import hashlib
 import html
 import json
 import ssl
@@ -25,6 +27,8 @@ from jwt.algorithms import RSAAlgorithm
 ORIGIN = 'https://127.0.0.1:8414'
 ROLES = ('operators', 'guest', 'caretaker', 'unassigned', 'rejected')
 SIGNING_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+CODES: dict[str, tuple[str, str, str, str]] = {}
+BASIC = 'Basic ' + base64.b64encode(b'acceptance:simulation-only').decode()
 
 
 def _tls() -> ssl.SSLContext:
@@ -58,8 +62,8 @@ class Boundary(BaseHTTPRequestHandler):
         # Never log authorization codes or logout tokens.
         return
 
-    def reply(self, body: str, content_type: str = 'text/html') -> None:
-        self.send_response(200)
+    def reply(self, body: str, content_type: str = 'text/html', status: int = 200) -> None:
+        self.send_response(status)
         payload = body.encode()
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(payload)))
@@ -73,6 +77,7 @@ class Boundary(BaseHTTPRequestHandler):
             metadata = {
                 'issuer': ORIGIN,
                 'authorization_endpoint': ORIGIN + '/authorize',
+                'code_challenge_methods_supported': ['plain', 'S256'],
                 'token_endpoint': ORIGIN + '/token',
                 'jwks_uri': ORIGIN + '/keys',
                 'end_session_endpoint': ORIGIN + '/end-session',
@@ -83,10 +88,16 @@ class Boundary(BaseHTTPRequestHandler):
             self.reply(json.dumps({'keys': [key | {'kid': 'one'}]}), 'application/json')
         elif url.path == '/authorize':
             params = parse_qs(url.query)
+            if params.get('code_challenge_method') != ['S256'] or not params.get('code_challenge'):
+                self.send_error(400)
+                return
+            client = params['client_id'][0]
             links = []
             for role in ROLES:
                 nonce = 'wrong' if role == 'rejected' else params['nonce'][0]
-                query = urlencode({'code': f'{role}:{nonce}', 'state': params['state'][0]})
+                code = str(uuid4())
+                CODES[code] = (client, role, nonce, params['code_challenge'][0])
+                query = urlencode({'code': code, 'state': params['state'][0]})
                 links.append(f'<a href="/admin/callback?{html.escape(query)}">{role}</a>')
             self.reply(' '.join(links))
         elif url.path == '/end-session':
@@ -95,11 +106,11 @@ class Boundary(BaseHTTPRequestHandler):
             self.forward()
 
     def do_POST(self) -> None:
-        if self.path == '/simulate/expire-guest':
+        if self.path in {'/simulate/expire-guest', '/simulate/expire-guest-public'}:
             now = int(time.time())
             claims = {
                 'iss': ORIGIN,
-                'aud': 'acceptance',
+                'aud': 'acceptance-public' if self.path.endswith('-public') else 'acceptance',
                 'sub': 'guest',
                 'jti': str(uuid4()),
                 'iat': now,
@@ -112,15 +123,28 @@ class Boundary(BaseHTTPRequestHandler):
         if self.path != '/token':
             self.forward()
             return
-        params = parse_qs(self.rfile.read(int(self.headers['Content-Length'])).decode())
-        role, nonce = params['code'][0].split(':', 1)
-        if role not in ROLES:
+        params = parse_qs(self.rfile.read(int(self.headers['Content-Length'])).decode(), keep_blank_values=True)
+        grant = CODES.pop(params['code'][0], None)
+        if not grant or 'client_secret' in params:
             self.send_error(400)
+            return
+        client, role, nonce, challenge = grant
+        if client == 'acceptance-public':
+            authenticated = 'Authorization' not in self.headers and params.get('client_id') == [client]
+        else:
+            authenticated = client == 'acceptance' and self.headers.get('Authorization') == BASIC
+        if not authenticated:
+            self.send_error(401)
+            return
+        verifier = params.get('code_verifier', [''])[0]
+        digest = hashlib.sha256(verifier.encode()).digest()
+        if not verifier or base64.urlsafe_b64encode(digest).decode().rstrip('=') != challenge:
+            self.reply('{"error":"invalid_grant"}', 'application/json', 400)
             return
         now = int(time.time())
         claims = {
             'iss': ORIGIN,
-            'aud': 'acceptance',
+            'aud': client,
             'sub': role,
             'nonce': nonce,
             'groups': [role],

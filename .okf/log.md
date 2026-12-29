@@ -2,6 +2,9 @@
 
 ## 2026-12-29
 
+* Documented [optional public Pocket ID clients](decisions/access-and-visibility.md):
+  require PKCE at the provider and always use S256 in the application.
+
 * Removed template PyPI publishing from the [release process](decisions/launch-and-migration.md).
 
 * Recorded [tested image publication and AX41 promotion](decisions/launch-and-migration.md).

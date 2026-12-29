@@ -3,8 +3,11 @@ type: Decision
 title: Access and visibility
 description: Pocket ID identities, local grants and resource-scoped disclosure.
 tags: [access, privacy, identity]
-timestamp: "2026-12-28T00:00:00Z"
+timestamp: "2026-12-29T00:00:00Z"
 sources:
+  - id: pkce
+    resource: https://github.com/jaypee-solutions/resource-booking/blob/main/docs/adr/0033-pocket-id-public-client.md
+    title: Require S256 in Resource Booking for both Pocket ID client types
   - id: account
     resource: https://github.com/jaypee-solutions/resource-booking/blob/main/docs/adr/0028-account-display.md
     title: Show the current account without exposing provider identifiers
@@ -32,6 +35,13 @@ sources:
 ---
 
 # Access and visibility
+
+Default to confidential. For a registered public client set `token_endpoint_auth_method` to
+`none` and omit the secret. Pocket ID must require PKCE and bind each code to its challenge.
+Resource Booking always sends S256 without fallback, even if discovery also lists `plain`.
+PKCE proves possession of a verifier, not the backend's identity.[^pkce]
+
+[^pkce]: Require S256 in Resource Booking for both Pocket ID client types
 
 The account menu identifies the signed-in user by their verified local address, when present.
 Keep this in the non-cacheable session response. Never substitute a provider identifier or use

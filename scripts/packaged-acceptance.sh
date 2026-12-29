@@ -69,7 +69,10 @@ start
 journey packaged.spec.ts
 stop
 start "${identity[@]}"
-journey identity.spec.ts operations.spec.ts resources.spec.ts
+journey identity.spec.ts pkce.spec.ts operations.spec.ts resources.spec.ts
+stop
+start -e 'RESOURCE_BOOKING_POCKET_ID={"issuer":"https://127.0.0.1:8414","origin":"https://127.0.0.1:8414","client_id":"acceptance-public","token_endpoint_auth_method":"none","admin_group":"operators"}'
+journey identity.spec.ts pkce.spec.ts
 stop
 start "${identity[@]}"
 journey concurrency.spec.ts

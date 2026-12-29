@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal, Self, cast
 from urllib.parse import urlencode
 
 import jwt
@@ -23,7 +23,7 @@ from authlib.integrations.requests_client import OAuth2Session
 from cachetools import TLRUCache, TTLCache
 from fastapi import APIRouter, Form, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse, RedirectResponse
-from pydantic import BaseModel, Field, SecretStr, StrictInt
+from pydantic import BaseModel, Field, SecretStr, StrictInt, model_validator
 
 from resource_booking.audit import audit_router
 from resource_booking.booking_groups import booking_groups_router
@@ -71,15 +71,24 @@ class PocketID(BaseModel):
     issuer: Origin
     origin: Origin
     client_id: str = Field(min_length=1)
-    client_secret: SecretStr = Field(min_length=1)
+    token_endpoint_auth_method: Literal['client_secret_basic', 'none'] = 'client_secret_basic'
+    client_secret: SecretStr | None = Field(default=None, min_length=1)
     admin_group: str = Field(pattern=r'^\S(.*\S)?$')
+
+    @model_validator(mode='after')
+    def validate_credentials(self) -> Self:
+        """Never infer public registration from a missing confidential credential."""
+        if (self.token_endpoint_auth_method == 'none') != (self.client_secret is None):
+            raise ValueError('client_secret is required for client_secret_basic and forbidden for none')
+        return self
 
     @contextmanager
     def client(self) -> Generator[OAuth2Session]:
-        """Create a fresh confidential client for one protocol exchange."""
+        """Create a fresh client for one protocol exchange."""
         client = OAuth2Session(
             self.client_id,
-            self.client_secret.get_secret_value(),
+            self.client_secret.get_secret_value() if self.client_secret is not None else None,
+            token_endpoint_auth_method=self.token_endpoint_auth_method,
             redirect_uri=self.origin + '/admin/callback',
             scope='openid email groups',
             code_challenge_method='S256',
