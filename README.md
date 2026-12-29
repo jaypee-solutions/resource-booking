@@ -303,24 +303,13 @@ From the repository root, install or refresh hooks after migration with
 
 ## Releasing
 
-A new `vX.Y.Z` tag on a commit reachable from `main` also runs the independent image workflow.
+Pushing a tag creates a GitHub release with generated notes. A new `vX.Y.Z` tag on a commit
+reachable from `main` also runs the independent image workflow.
 It publishes the tested Linux amd64 `app-run` image to
 `ghcr.io/jaypee-solutions/resource-booking:vX.Y.Z`. Allow the repository's Actions token to
 write the package and protect release tags. For a private package grant the AX41 host read
 access. Copy the digest from the workflow summary into the AX41 deployment review.
 [Publishing does not deploy](docs/adr/0032-image-promotion.md).
-
-Pushing a tag triggers `.github/workflows/release.yaml`, which creates a GitHub release with
-generated notes and publishes to PyPI with `uv build` / `uv publish` from `backend/`.
-
-Publishing uses [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/), so no API
-token is stored in this repository. Before the first release, configure it once:
-
-1. On PyPI, configure the `resource-booking` project: owner `jaypee-solutions`, repository
-   `resource-booking`, workflow `release.yaml`, environment `pypi`.
-2. In this repository's settings, create an environment named `pypi`.
-
-Until that is done the `publish` job will fail while the GitHub release still succeeds.
 
 ## Agent instructions
 

@@ -28,6 +28,7 @@ sources:
 # Launch and migration
 
 New `vX.Y.Z` tags on `main` history publish the packaged acceptance image to GHCR.
+GitHub releases carry release notes; no Python package is published.
 Promote by digest in AX41. Publication, restricted provisioning and authorization to launch
 are separate steps.[^promotion]
 
