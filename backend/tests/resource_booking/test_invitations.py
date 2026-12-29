@@ -269,8 +269,9 @@ def test__invitations__restore_suppresses_outstanding_mail(
     backup.backup(tmp_path, tmp_path / 'snapshot')
     backup.restore(tmp_path / 'snapshot', restored, latest)
     lookup = requests_mock.get(API + 'users', json=page(ADDRESS))
+    restored_engine = sa.create_engine(f'sqlite:///{restored}/bus-booking.sqlite3', poolclass=sa.pool.NullPool)
     with mock.patch.object(invitations, 'send') as mock_send:
-        process(sa.create_engine(f'sqlite:///{restored}/bus-booking.sqlite3'), PROVIDER, SMTP_CONFIG)
+        process(restored_engine, PROVIDER, SMTP_CONFIG)
         mock_send.assert_not_called()
     assert not lookup.called
     with TestClient(
