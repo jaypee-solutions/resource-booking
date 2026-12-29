@@ -78,7 +78,7 @@ def bind(db: sa.Connection, issuer: str, subject: str, verified_email: str | Non
     account = db.exec_driver_sql('SELECT * FROM users WHERE issuer = ? AND subject = ?', (issuer, subject)).first()
     if account is None:
         if email and not _known(db, email):
-            account = db.exec_driver_sql('SELECT * FROM users WHERE email = ? AND subject IS NULL', (email,)).first()
+            account = db.exec_driver_sql('SELECT id FROM open_invitations WHERE email = ?', (email,)).first()
         if account is None:
             user_id = str(uuid4())
             db.exec_driver_sql(

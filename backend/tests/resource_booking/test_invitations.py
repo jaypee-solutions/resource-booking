@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from requests_mock import Mocker
 
-from resource_booking import invitations
+from resource_booking import backup, identity, invitations
 from resource_booking.application import Settings, create_app
 from resource_booking.invitations import Provider, process
 from resource_booking.mail import SMTP, DeliveryError
@@ -235,6 +235,50 @@ def test__invitations__shutdown_leaves_unstarted_work_queued(
     assert not revoke.called
     process(engine, PROVIDER, SMTP_CONFIG)
     assert revoke.call_count == 1
+
+
+def test__invitations__expired_before_purge(browser: TestClient, engine: sa.Engine, requests_mock: Mocker) -> None:
+    path = invite(browser, ADDRESS)
+    lookup = requests_mock.get(API + 'users', status_code=503)
+    process(engine, PROVIDER, SMTP_CONFIG)
+    assert status(browser) == 'lookup_failed'
+    with engine.begin() as db:
+        db.exec_driver_sql('UPDATE users SET invited=1 WHERE subject IS NULL')
+    assert not browser.get(USERS).json()[0]['can_retry_invitation']
+    assert browser.post(path + '/retry').status_code == 409
+    process(engine, PROVIDER, SMTP_CONFIG)
+    assert lookup.call_count == 1
+    with mock.patch.object(identity, 'expire_invitations', return_value=0):
+        sign_in(browser, requests_mock, sub='new', groups=[], email=ADDRESS, email_verified=True)
+        sign_in(browser, requests_mock)
+        rows = [row for row in browser.get(USERS).json() if row['email'] == ADDRESS]
+    assert [row['pending'] for row in rows] == [True, False]
+    assert path == f'{USERS}/{rows[0]["id"]}'
+
+
+@pytest.mark.parametrize('state', ['queued', 'sending'])
+def test__invitations__restore_suppresses_outstanding_mail(
+    browser: TestClient, engine: sa.Engine, requests_mock: Mocker, tmp_path: Path, state: str
+) -> None:
+    path = invite(browser, ADDRESS)
+    with engine.begin() as db:
+        db.exec_driver_sql('UPDATE invitations SET state=?', (state,))
+    latest = tmp_path / 'latest.json'
+    latest.write_text('[]')
+    restored = tmp_path / 'restored'
+    backup.backup(tmp_path, tmp_path / 'snapshot')
+    backup.restore(tmp_path / 'snapshot', restored, latest)
+    lookup = requests_mock.get(API + 'users', json=page(ADDRESS))
+    with mock.patch.object(invitations, 'send') as mock_send:
+        process(sa.create_engine(f'sqlite:///{restored}/bus-booking.sqlite3'), PROVIDER, SMTP_CONFIG)
+        mock_send.assert_not_called()
+    assert not lookup.called
+    with TestClient(
+        create_app(Settings(data_dir=restored)), base_url=ORIGIN, headers=HEADERS, follow_redirects=False
+    ) as client:
+        sign_in(client, requests_mock)
+        assert status(client) == 'uncertain'
+        assert client.post(path + '/retry').status_code == 409
 
 
 def test__invitations__configuration(tmp_path: Path) -> None:
