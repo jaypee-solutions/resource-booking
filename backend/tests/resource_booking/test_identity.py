@@ -20,9 +20,11 @@ import time_machine
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from jwt.algorithms import RSAAlgorithm
+from pydantic import ValidationError
 from requests_mock import Mocker
 
 from resource_booking.application import Settings, create_app
+from resource_booking.identity import PocketID
 from resource_booking.privacy import run_cleanup
 
 ISSUER = 'https://identity.example'
@@ -31,8 +33,36 @@ CLIENT = 'sportbus'
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
+@pytest.mark.parametrize(
+    'credentials',
+    [
+        {},
+        {'client_secret': ''},
+        {'token_endpoint_auth_method': 'client_secret_basic'},
+        {'token_endpoint_auth_method': 'none', 'client_secret': 'unexpected'},
+        {'token_endpoint_auth_method': 'unknown'},
+    ],
+)
+def test__identity__rejects_invalid_credentials(credentials: dict[str, str]) -> None:
+    with pytest.raises(ValidationError, match='client_secret|token_endpoint_auth_method'):
+        PocketID.model_validate(
+            {'issuer': ISSUER, 'origin': ORIGIN, 'client_id': CLIENT, 'admin_group': 'operators', **credentials}
+        )
+
+
+both_modes = pytest.mark.parametrize('auth_method', ['client_secret_basic', 'none'])
+
+
 @pytest.fixture
-def browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, requests_mock: Mocker) -> Iterator[TestClient]:
+def auth_method() -> str:
+    return 'client_secret_basic'
+
+
+@pytest.fixture
+def browser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, requests_mock: Mocker, auth_method: str
+) -> Iterator[TestClient]:
+    public = auth_method == 'none'
     monkeypatch.setenv(
         'RESOURCE_BOOKING_POCKET_ID',
         json.dumps(
@@ -40,7 +70,7 @@ def browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, requests_mock: Mock
                 'issuer': ISSUER,
                 'origin': ORIGIN,
                 'client_id': CLIENT,
-                'client_secret': 'test-only',
+                **({'token_endpoint_auth_method': 'none'} if public else {'client_secret': 'test-only'}),
                 'admin_group': 'operators',
             }
         ),
@@ -51,6 +81,7 @@ def browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, requests_mock: Mock
             'issuer': ISSUER,
             'authorization_endpoint': ISSUER + '/authorize',
             'token_endpoint': ISSUER + '/token',
+            'code_challenge_methods_supported': ['plain', 'S256'],
             'jwks_uri': ISSUER + '/keys',
             'end_session_endpoint': ISSUER + '/end-session',
         },
@@ -73,6 +104,7 @@ def authorize(browser: TestClient) -> dict[str, str]:
     return {name: values[0] for name, values in parse_qs(url.query).items()}
 
 
+@both_modes
 def test__identity__starts_code_flow(browser: TestClient) -> None:
     query = authorize(browser)
     assert query['client_id'] == CLIENT
@@ -111,6 +143,31 @@ def sign_in(browser: TestClient, provider: Mocker, **claims: object) -> str:
     return token
 
 
+@both_modes
+def test__identity__token_credentials(browser: TestClient, requests_mock: Mocker, auth_method: str) -> None:
+    sign_in(browser, requests_mock)
+    exchange = next(r for r in requests_mock.request_history if r.method == 'POST')
+    fields = parse_qs(exchange.text, keep_blank_values=True)
+    assert 'client_secret' not in fields
+    if auth_method == 'none':
+        assert fields['client_id'] == [CLIENT]
+        assert 'Authorization' not in exchange.headers
+    else:
+        assert exchange.headers['Authorization'] == 'Basic ' + base64.b64encode(f'{CLIENT}:test-only'.encode()).decode()
+
+
+@both_modes
+def test__identity__no_pkce_fallback(browser: TestClient, requests_mock: Mocker) -> None:
+    query = authorize(browser)
+    assert query['code_challenge_method'] == 'S256'
+    exchange = requests_mock.post(ISSUER + '/token', status_code=400, json={'error': 'invalid_grant'})
+    response = browser.get('/admin/callback', params={'code': 'rejected', 'state': query['state']})
+    assert response.status_code == 403
+    assert exchange.call_count == 1
+    assert '__Host-session' not in browser.cookies
+
+
+@both_modes
 @pytest.mark.parametrize('groups', [None, [], ['Operators'], ['operators-extra'], ['bus-booking-admins']])
 def test__identity__unassigned(browser: TestClient, requests_mock: Mocker, groups: list[str] | None) -> None:
     sign_in(browser, requests_mock, groups=groups, email='admin@example.org', email_verified=True)
@@ -148,6 +205,7 @@ def test__identity__personal_subject(browser: TestClient, requests_mock: Mocker,
         assert token not in ''.join(db.iterdump())
 
 
+@both_modes
 @pytest.mark.parametrize(
     'claims',
     [
@@ -179,6 +237,7 @@ def test__identity__denies_untrusted_identity(
     assert browser.get('/api/v1/session').json()['state'] == 'anonymous'
 
 
+@both_modes
 @pytest.mark.parametrize(
     'case', ['fresh', 'missing', 'stale', 'future', 'wrong-user', 'lost-group', 'revoked', 'wrong-cookie']
 )
@@ -192,6 +251,7 @@ def test__identity__fresh_proof(browser: TestClient, requests_mock: Mocker, case
         redirect = browser.post('/admin/reauthenticate', headers={'Origin': ORIGIN})
         query = parse_qs(urlsplit(redirect.headers['location']).query)
         assert query['max_age'] == ['0']
+        assert query['code_challenge_method'] == ['S256']
         claims = {'nonce': query['nonce'][0], 'auth_time': now, 'groups': ['operators']}
         match case:
             case 'missing':
@@ -235,6 +295,7 @@ def test__identity__scrubs_expired_audit(browser: TestClient, requests_mock: Moc
         ]
 
 
+@both_modes
 def test__identity__rejects_wrong_state_and_replay(browser: TestClient) -> None:
     query = authorize(browser)
     for state in ['ungültig', query['state']]:
@@ -252,6 +313,7 @@ def test__identity__rejects_discovery_mismatch(tmp_path: Path, requests_mock: Mo
         create_app(Settings(data_dir=tmp_path))
 
 
+@both_modes
 def test__identity__logout_revokes_cookie_and_ends_provider_session(browser: TestClient, requests_mock: Mocker) -> None:
     token = sign_in(browser, requests_mock)
     cookie = browser.cookies['__Host-session']
@@ -279,6 +341,7 @@ def logout_token(**claims: object) -> str:
     return signed_token(**{'kind': 'logout+jwt', 'events': event, 'jti': 'logout-1', **claims})
 
 
+@both_modes
 @pytest.mark.parametrize(('subject', 'sid'), [('person-42', 'device'), ('person-42', None), (None, 'device')])
 def test__identity__provider_ends_session(
     browser: TestClient, requests_mock: Mocker, subject: str | None, sid: str | None

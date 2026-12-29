@@ -97,11 +97,17 @@ the absolute path of `frontend/dist` before launching FastAPI. Omit it for an AP
 
 Without `RESOURCE_BOOKING_POCKET_ID`, public pages run without sign-in. Supply this setting
 as a secret JSON object with `issuer` (Pocket ID HTTPS origin), `origin` (application HTTPS
-origin), `client_id`, `client_secret` and `admin_group` (exact group name). Use origins without
-trailing slashes. Discovery must succeed at startup.
+origin), `client_id` and `admin_group` (exact group name). Use origins without trailing slashes.
+Discovery must succeed at startup. Match the Pocket ID registration:
 
-Register a confidential client with code flow, S256 PKCE, client secret basic, RS256 and scopes
-`openid email groups`. Keep these paths under the public application origin:
+- **Confidential** (default): supply `client_secret`. The token endpoint uses
+  `client_secret_basic`. Missing or empty secrets fail startup.
+- **Public**: set `"token_endpoint_auth_method": "none"` and omit `client_secret`.
+  Require PKCE in Pocket ID. Review the [trade-off and migration](docs/adr/0033-pocket-id-public-client.md)
+  before switching. A public client does not make bookings or accounts public.
+
+Both modes use server-side code exchange, S256 PKCE without fallback, RS256 and scopes
+`openid email groups`. Register these exact paths under the public application origin:
 
 - Callback: `/admin/callback`.
 - Signed back-channel logout: `/admin/backchannel-logout`, reachable without a browser session.

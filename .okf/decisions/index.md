@@ -10,7 +10,7 @@ Product and engineering decisions, with links to their requirements and ADRs.
 * [Booking groups](booking-groups.md) -
   Permitted affiliations, defaults, deactivation and historical booking links.
 * [Access and visibility](access-and-visibility.md) -
-  Pocket ID, account display, invitations, suspension, grants, calendar filters and disclosure.
+  Pocket ID client policy, account display, invitations, suspension, grants and disclosure.
 * [Privacy and retention](privacy-and-retention.md) -
   Retention, erasure ledger and fail-closed backup recovery.
 * [Reservation storage](reservation-storage.md) -
