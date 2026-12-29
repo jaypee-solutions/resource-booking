@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-router'
 import { createRoot } from 'react-dom/client'
 import { AppShell } from './AppShell'
+import { appName, isTsv } from './brand'
 import { Calendar } from './Calendar'
 import { Discovery, ResourcePage } from './Discovery'
 import { cleanDrafts } from './draft'
@@ -18,6 +19,8 @@ import { management } from './management'
 import { ServiceStatus } from './ServiceStatus'
 import './style.css'
 
+if (isTsv) document.documentElement.dataset.theme = 'tsv'
+document.title = appName
 cleanDrafts()
 function Layout() {
   const path = useLocation({ select: (location) => location.pathname })
@@ -63,7 +66,7 @@ const router = createRouter({
         path,
         component: () => (
           <main className="page">
-            <title>{`${label} · Resource Booking`}</title>
+            <title>{`${label} · ${appName}`}</title>
             <h1>{label}</h1>
             <div className="admin-page">
               <Page />

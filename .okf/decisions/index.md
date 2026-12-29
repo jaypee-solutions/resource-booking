@@ -16,4 +16,4 @@ Product and engineering decisions, with links to their requirements and ADRs.
 * [Reservation storage](reservation-storage.md) -
   Availability previews, confirmation, draft recovery, versioned updates and notification intent.
 * [Launch and migration](launch-and-migration.md) -
-  Fixed Sportbus baseline, invitation claim evidence and ownership reconciliation.
+  Shared TSV booking origin, Sportbus reconciliation, packaged recovery and cutover.

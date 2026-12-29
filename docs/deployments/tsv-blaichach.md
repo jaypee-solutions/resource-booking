@@ -1,6 +1,7 @@
 # TSV Blaichach — Sportbus deployment
 
-[Resource Booking PRD](../PRD.md) · [Legacy analysis](../../.okf/legacy-bus-module.md)
+[Resource Booking PRD](../PRD.md) · [Legacy analysis](../../.okf/legacy-bus-module.md) ·
+[Cutover checklist and sign-off](tsv-cutover.md)
 
 ## R1 — launch profile
 
@@ -14,7 +15,11 @@ not duplicate records, reset administrator edits or reactivate users, groups or 
 Keep the TSV command and importer in deployment tooling outside the generic distribution.
 Store approved seeds and protected mappings with deployment inputs, never in the generic image.
 
-- Provision one active Sportbus at `/resources/sportbus`. Open it directly without a picker.
+- Use the [shared booking origin](../adr/0031-tsv-booking-origin.md) for all TSV resources.
+  Provision one active Sportbus at `https://buchen.tsv-blaichach.de/resources/sportbus`.
+  Open it directly without a picker. The booking hostname selects the TSV crest, fonts,
+  mountain backdrop and light/dark colors. The browser loads these from the booking service,
+  not from Pocket ID. Preview locally with `VITE_BOOKING_THEME=tsv just dev`.
   Never seed the test room, an external bus, fabricated contacts or outdated legacy copy.
 - Enable Booking Groups (Nutzergruppen). Seed Fußball, Schule, Jugendhaus, Turnen, Gemeinde,
   Ski/Kanu, Tennis, Tischtennis, TSV and Vorstandschaft. Review the ten names before launch.
@@ -141,14 +146,17 @@ since the freeze and repeat acceptance. Never reactivate the quarantined CMS.
 
 ## R1 — operator sign-off
 
-These are prerequisites, not claims about live infrastructure. The product owner records evidence.
+These are prerequisites, not claims about live infrastructure. The product owner records evidence
+in the [cutover checklist](tsv-cutover.md), which also covers freeze, rollback and month one.
 
 - Provision the single container behind Traefik on ax51 through the external AX41 Ansible role.
-  Verify DNS and TLS at `https://bus.tsv-blaichach.de/`, same-origin frontend and API, writable
-  persistent SQLite storage, health and readiness. Expected load is below ten requests per minute.
-- Register the Pocket ID client with the existing `/admin/callback` and `/admin/backchannel-logout`
-  paths and `openid email groups` scopes. In `RESOURCE_BOOKING_POCKET_ID`, set `admin_group`
-  to `bus-booking-admins`. Verify group, email and subject claims, nominate personal
+  Verify DNS and TLS at `https://buchen.tsv-blaichach.de/`, same-origin frontend and API,
+  writable persistent SQLite storage, health and readiness. Expect under ten requests per minute.
+- In `RESOURCE_BOOKING_POCKET_ID`, set `origin` to `https://buchen.tsv-blaichach.de`,
+  `issuer` to `https://auth.tsv-blaichach.de` and `admin_group` to `bus-booking-admins`.
+  Verify the issuer before binding identities.
+- Register the [callback and logout URLs](tsv-cutover.md#live-checks) on the booking origin
+  with `openid email groups` scopes. Verify group, email and subject claims, nominate personal
   administrators and test fresh proof, passkey enforcement, user choice of email codes, invitation
   matching, denial, suspension, recovery, expiry and both logout directions. No app login links.
 - Authorize `bus@tsv-blaichach.de` through `mail.alten.de` for notifications, not administration.
@@ -161,8 +169,8 @@ These are prerequisites, not claims about live infrastructure. The product owner
 - Run nightly protected backups, encrypted off site, retained at most 30 days. Demonstrate a
   restore with erasure reconciliation and retention cleanup before serving requests. Target at
   most 24 hours of data loss and one day to restore service.
-- Announce the standalone URL directly by email after sign-off. No old-site redirect or club-site
-  link is required. Target zero double bookings and at least 80% of bookings without a phone call
+- Announce `https://buchen.tsv-blaichach.de/` by email after sign-off. No old-site redirect or
+  club-site link is required. Target zero double bookings and at least 80% without a phone call
   during the first month.
 
 ## R2 — optional history
