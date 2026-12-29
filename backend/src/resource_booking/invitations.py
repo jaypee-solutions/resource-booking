@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from pydantic import BaseModel, Field, SecretStr
 
 from resource_booking.addresses import address, search_addresses
-from resource_booking.mail import SMTP, DeliveryError, compose, send
+from resource_booking.mail import SMTP, TEXT, DeliveryError, compose, send
 
 # Pocket ID rounds creation to a whole second. Allow for transit and clock skew too.
 LINK_WINDOW = 24 * 3600 + 300
@@ -122,20 +122,20 @@ def enqueue(db: sa.Connection, user_id: str, issuer: str, email: str) -> None:
     )
 
 
+RETRYABLE = """SELECT user_id FROM invitations JOIN open_invitations ON id=user_id
+    WHERE issuer=? AND state IN ('lookup_failed','create_failed','mail_failed','expired')"""
+
+
 def retry(db: sa.Connection, user_id: str, issuer: str) -> bool:
     return bool(
         db.exec_driver_sql(
-            """UPDATE invitations SET state='queued'
-        WHERE user_id=? AND issuer=? AND user_id IN (SELECT id FROM open_invitations)
-        AND state IN ('lookup_failed','create_failed','mail_failed','signup_mail_failed','expired')""",
+            f"UPDATE invitations SET state='queued' WHERE user_id=? AND user_id IN ({RETRYABLE})",
             (user_id, issuer),
         ).rowcount
     )
 
 
-def _prepare(engine: sa.Engine, provider: Provider, row: sa.Row) -> bool:
-    if row.token_id:
-        return True
+def _deliver(engine: sa.Engine, provider: Provider, smtp: SMTP, row: sa.Row) -> None:
     try:
         exists = provider.exists(row.email)
     except requests.RequestException, ValueError:
@@ -143,10 +143,10 @@ def _prepare(engine: sa.Engine, provider: Provider, row: sa.Row) -> bool:
             db.exec_driver_sql(
                 "UPDATE invitations SET state='lookup_failed' WHERE user_id=? AND state='queued'", (row.user_id,)
             )
-        return False
-    if exists:
-        return True
-    return _create(engine, provider, row)
+        return
+    if not exists and not row.token_id and not _create(engine, provider, row):
+        return
+    _instructions(engine, smtp, provider.origin, row.user_id, signup=not exists)
 
 
 def _create(engine: sa.Engine, provider: Provider, row: sa.Row) -> bool:
@@ -181,29 +181,25 @@ def _create(engine: sa.Engine, provider: Provider, row: sa.Row) -> bool:
     return True
 
 
-def _instructions(engine: sa.Engine, smtp: SMTP, origin: str, user_id: str) -> None:
+def _instructions(engine: sa.Engine, smtp: SMTP, origin: str, user_id: str, *, signup: bool) -> None:
     with engine.begin() as db:
         row = db.exec_driver_sql(
-            """UPDATE invitations SET lease=unixepoch()+300,
-            state=CASE WHEN token_id IS NULL THEN 'sending' ELSE 'signup_sending' END
+            """UPDATE invitations SET lease=unixepoch()+300,state='sending'
             WHERE user_id=? AND state='queued' AND user_id IN (SELECT id FROM open_invitations)
-            RETURNING token_id,(SELECT email FROM users WHERE id=user_id) AS email""",
+            RETURNING (SELECT email FROM users WHERE id=user_id) AS email""",
             (user_id,),
         ).first()
         if not row:
             return
         settings = db.exec_driver_sql('SELECT sender,sender_name FROM mail_settings').one()
-    body = f'Melde dich mit Pocket ID und der bestätigten Adresse {row.email} an:\n{origin}/'
-    if row.token_id:
-        body = (
-            f'Öffne den einmaligen Link in der separaten E-Mail von Pocket ID (24 Stunden gültig), '
-            f'registriere dich und bestätige {row.email}. Gib den Link nicht weiter.\n\n' + body
-        )
+    body = TEXT['invitation'].format(email=row.email, origin=origin)
+    if signup:
+        body = TEXT['signup'].format(email=row.email) + body
     message = compose(
-        sender=settings.sender if settings.sender in smtp.senders else smtp.senders[0],
+        sender=smtp.sender(settings.sender),
         sender_name=settings.sender_name,
         recipient=row.email,
-        subject='Einladung zur Ressourcenbuchung',
+        subject=TEXT['subject']['invitation'],
         body=body,
         key=user_id,
         calendar=None,
@@ -214,16 +210,14 @@ def _instructions(engine: sa.Engine, smtp: SMTP, origin: str, user_id: str) -> N
     except DeliveryError:
         state = 'mail_failed'
     with engine.begin() as db:
-        db.exec_driver_sql(
-            'UPDATE invitations SET state=? WHERE user_id=?', ('signup_' + state if row.token_id else state, user_id)
-        )
+        db.exec_driver_sql('UPDATE invitations SET state=? WHERE user_id=?', (state, user_id))
 
 
 def process(engine: sa.Engine, provider: Provider, smtp: SMTP, stop: Event | None = None) -> None:
     """One pass. No provider or SMTP I/O under an authorization lock or SQLite transaction."""
     with engine.begin() as db:
-        db.exec_driver_sql("""UPDATE invitations SET state=replace(state,'sending','mail_failed')
-            WHERE state IN ('sending','signup_sending') AND lease<=unixepoch()""")
+        db.exec_driver_sql("""UPDATE invitations SET state='mail_failed'
+            WHERE state='sending' AND lease<=unixepoch()""")
         db.exec_driver_sql("""UPDATE invitations SET state='expired',token_id=NULL,deadline=0
             WHERE deadline>0 AND deadline<=unixepoch() AND user_id IN (SELECT id FROM open_invitations)""")
         db.exec_driver_sql("""DELETE FROM invitations WHERE user_id NOT IN (SELECT id FROM open_invitations)
@@ -254,5 +248,4 @@ def process(engine: sa.Engine, provider: Provider, smtp: SMTP, stop: Event | Non
     for row in queue:
         if stop and stop.is_set():
             return
-        if _prepare(engine, provider, row):
-            _instructions(engine, smtp, provider.origin, row.user_id)
+        _deliver(engine, provider, smtp, row)

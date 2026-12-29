@@ -1737,6 +1737,8 @@ export interface components {
             /** Pending */
             pending: boolean;
             invitation: components["schemas"]["Status"] | null;
+            /** Can Retry Invitation */
+            can_retry_invitation: boolean;
             /** Admin */
             admin: boolean;
         };

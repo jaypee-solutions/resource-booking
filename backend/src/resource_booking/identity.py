@@ -225,7 +225,7 @@ def identity_router(
     smtp: SMTP | None,
     data_dir: Path,
     *,
-    invitations: Provider | None,
+    invitation_provider: Provider | None,
 ) -> APIRouter:
     """Keep the authorization flow bound to this browser and application process."""
     router = APIRouter()
@@ -264,7 +264,7 @@ def identity_router(
             db.exec_driver_sql('BEGIN')
             yield Viewer(db, current.user_id if current else None, bool(current and current.admin))
 
-    router.include_router(users_router(authorize, invitations))
+    router.include_router(users_router(authorize, invitation_provider))
     router.include_router(privacy_router(authorize, data_dir))
     router.include_router(permissions_router(authorize))
     scoped_access = partial(authorize, scoped=True)

@@ -104,7 +104,7 @@ def _discard_mail(engine: sa.Engine) -> None:
         db.exec_driver_sql('DELETE FROM mail_events')
         db.exec_driver_sql(
             """UPDATE invitations SET state='uncertain',deadline=unixepoch()+?
-            WHERE state IN ('queued','sending','signup_sending')""",
+            WHERE state IN ('queued','sending')""",
             (LINK_WINDOW,),
         )
 

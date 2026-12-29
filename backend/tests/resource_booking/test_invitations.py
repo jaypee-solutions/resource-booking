@@ -77,9 +77,9 @@ def test__invitations__mixed_batch(browser: TestClient, engine: sa.Engine, reque
     )
     requests_mock.get(API + 'users?search=new@example.org', json=page())
     create = requests_mock.post(TOKENS, status_code=201, json={'id': TOKEN_ID, 'token': 'private-link'})
-    with mock.patch.object(invitations, 'send') as send:
+    with mock.patch.object(invitations, 'send') as mock_send:
         process(engine, PROVIDER, SMTP_CONFIG)
-        messages = {call.args[1]['To']: call.args[1].get_content() for call in send.call_args_list}
+        messages = {call.args[1]['To']: call.args[1].get_content() for call in mock_send.call_args_list}
     assert lookup.last_request is not None and create.last_request is not None
     assert lookup.last_request.qs['pagination[page]'] == ['2']
     assert create.last_request.headers['X-API-Key'] == 'management'
@@ -112,7 +112,13 @@ def test__invitations__mixed_batch(browser: TestClient, engine: sa.Engine, reque
     ],
 )
 def test__invitations__domain_aliases(
-    browser: TestClient, engine: sa.Engine, requests_mock: Mocker, unicode_result: dict, ascii_result: dict, expected: str
+    browser: TestClient,
+    engine: sa.Engine,
+    requests_mock: Mocker,
+    *,
+    unicode_result: dict,
+    ascii_result: dict,
+    expected: str,
 ) -> None:
     invite(browser, 'guest@bücher.org')
     requests_mock.get(API + 'users?search=guest@bücher.org', json=unicode_result)
@@ -158,6 +164,32 @@ def test__invitations__uncertain_create(
         db.exec_driver_sql("UPDATE invitations SET deadline=1 WHERE state='uncertain'")
     process(engine, PROVIDER, SMTP_CONFIG)
     assert create.call_count == 2
+
+
+@pytest.mark.parametrize('registered', [True, False])
+def test__invitations__retry_rechecks_account_without_replacing_link(
+    browser: TestClient, engine: sa.Engine, requests_mock: Mocker, registered: bool
+) -> None:
+    path = invite(browser, ADDRESS)
+    requests_mock.get(API + 'users', [{'json': page()}, {'json': page(ADDRESS) if registered else page()}])
+    create = requests_mock.post(TOKENS, status_code=201, json={'id': TOKEN_ID})
+    with mock.patch.object(invitations, 'send', side_effect=DeliveryError('connection')):
+        process(engine, PROVIDER, SMTP_CONFIG)
+    assert browser.get(USERS).json()[0]['can_retry_invitation']
+    assert browser.post(path + '/retry').status_code == 204
+    with mock.patch.object(invitations, 'send') as mock_send:
+        process(engine, PROVIDER, SMTP_CONFIG)
+    body = mock_send.call_args.args[1].get_content()
+    assert ORIGIN in body
+    assert ('registriere' in body) is not registered
+    if not registered:
+        assert '24 Stunden ab Erstellung' in body
+    assert create.call_count == 1
+    assert not browser.get(USERS).json()[0]['can_retry_invitation']
+    assert browser.delete(path + '?version=1').status_code == 204
+    revoke = requests_mock.delete(TOKENS + '/' + TOKEN_ID, status_code=204)
+    process(engine, PROVIDER, SMTP_CONFIG)
+    assert revoke.called
 
 
 @pytest.mark.parametrize('withdraw', [True, False])
@@ -214,15 +246,15 @@ def test__invitations__concurrent_processing(browser: TestClient, engine: sa.Eng
     path = invite(browser, ADDRESS)
     requests_mock.get(API + 'users', json=page())
     create = requests_mock.post(TOKENS, status_code=201, json={'id': TOKEN_ID})
-    with mock.patch.object(Provider, 'exists', autospec=True) as search:
+    with mock.patch.object(Provider, 'exists', autospec=True) as mock_exists:
 
         def competing_worker(provider: Provider, email: str) -> bool:
-            search.side_effect = None
-            search.return_value = False
+            mock_exists.side_effect = None
+            mock_exists.return_value = False
             process(sa.create_engine(engine.url, poolclass=sa.pool.NullPool), provider, SMTP_CONFIG)
             return False
 
-        search.side_effect = competing_worker
+        mock_exists.side_effect = competing_worker
         process(engine, PROVIDER, SMTP_CONFIG)
     assert create.call_count == 1
     assert status(browser) == 'signup_accepted'
@@ -251,8 +283,8 @@ def test__invitations__withdraw_during_creation(browser: TestClient, engine: sa.
 
     requests_mock.post(TOKENS, status_code=201, json=withdraw)
     revoke = requests_mock.delete(TOKENS + '/' + TOKEN_ID, [{'exc': requests.Timeout}, {'status_code': 404}])
-    with mock.patch.object(invitations, 'send') as send:
+    with mock.patch.object(invitations, 'send') as mock_send:
         for _ in range(3):
             process(engine, PROVIDER, SMTP_CONFIG)
-        send.assert_not_called()
+        mock_send.assert_not_called()
     assert revoke.call_count == 2

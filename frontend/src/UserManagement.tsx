@@ -138,7 +138,7 @@ function Account({ user }: { user: User }) {
             {invitation ? de.invitation[invitation] : de.localInvitation}
           </p>
         )}
-        {invitation && (invitation.endsWith('_failed') || invitation === 'expired') && (
+        {user.can_retry_invitation && (
           <Button
             variant="outline"
             className="sm:justify-self-start"

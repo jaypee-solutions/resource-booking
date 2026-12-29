@@ -241,7 +241,7 @@ def _access_mail(db: sa.Connection, delivery: sa.Row, resource: str) -> tuple[st
 
 def _render(db: sa.Connection, config: SMTP, delivery: sa.Row) -> EmailMessage:
     settings = db.exec_driver_sql('SELECT sender,sender_name FROM mail_settings').one()
-    sender = settings.sender if settings.sender in config.senders else config.senders[0]
+    sender = config.sender(settings.sender)
     resource = db.exec_driver_sql('SELECT name FROM resources WHERE id=?', (delivery.resource_id,)).scalar_one_or_none()
     calendar = None
     if delivery.kind == 'booking':

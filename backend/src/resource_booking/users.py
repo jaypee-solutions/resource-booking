@@ -40,6 +40,7 @@ class User(Update):
     email: str | None
     pending: bool
     invitation: invitations.Status | None
+    can_retry_invitation: bool
     admin: bool
 
 
@@ -164,10 +165,13 @@ def users_router(
         response.headers['Cache-Control'] = 'no-store'
         with authorize(request) as actor:
             rows = actor.db.exec_driver_sql(
-                'SELECT id, email, name, note, enabled, version, subject IS NULL AS pending, admin_until > ? AS admin '
-                ', CASE WHEN subject IS NULL THEN i.state END AS invitation '
-                'FROM users LEFT JOIN invitations i ON i.user_id=users.id ORDER BY pending DESC, email, id',
-                (time.time(),),
+                f"""SELECT id, email, name, note, enabled, version, subject IS NULL AS pending, admin_until > ? AS admin,
+                CASE WHEN subject IS NOT NULL THEN NULL
+                     WHEN i.token_id IS NOT NULL AND i.state IN ('sending','mail_failed','accepted')
+                     THEN 'signup_' || i.state ELSE i.state END AS invitation,
+                id IN ({invitations.RETRYABLE}) AS can_retry_invitation
+                FROM users LEFT JOIN invitations i ON i.user_id=users.id ORDER BY pending DESC, email, id""",
+                (time.time(), provider.issuer if provider else None),
             )
             return [User.model_validate(row, from_attributes=True, strict=False) for row in rows]
 

@@ -71,7 +71,12 @@ def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.include_router(
         identity_router(
-            settings.pocket_id, engine, settings.frontend_dir, settings.smtp, settings.data_dir, invitations=provider
+            settings.pocket_id,
+            engine,
+            settings.frontend_dir,
+            settings.smtp,
+            settings.data_dir,
+            invitation_provider=provider,
         )
     )
     install_monitoring(app, engine, settings.metrics_token)
