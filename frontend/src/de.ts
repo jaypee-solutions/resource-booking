@@ -271,7 +271,26 @@ export const de = {
   fieldPreviewFailed: 'Prüfung nicht bestätigt. Bitte Zusatzfelder neu laden und erneut versuchen.',
   addresses: 'E-Mail-Adressen',
   guidance:
-    'Bis zu 100 Adressen, getrennt durch Zeilenumbruch, Komma oder Semikolon. Keine automatische E-Mail oder Rechtevergabe.',
+    'Bis zu 100 Adressen, getrennt durch Zeilenumbruch, Komma oder Semikolon. Versandstatus je Einladung. Rechte separat vergeben.',
+  localInvitation: 'Nur lokal angelegt. Keine E-Mail.',
+  retryInvitation: 'Versand erneut versuchen',
+  invitation: {
+    queued: 'Versand vorgemerkt. Ein früherer Link muss zuerst ungültig werden.',
+    lookup_failed: 'Pocket-ID-Konto nicht eindeutig ermittelt. Kein Link angefordert.',
+    create_failed: 'Pocket ID hat die Link-Erstellung abgelehnt.',
+    uncertain:
+      'Erstellung unklar. Kein neuer Link vor Ablauf der Sicherheitssperre (bis zu 24 Stunden und 5 Minuten).',
+    sending: 'Anleitung zur Anmeldung wird gesendet.',
+    signup_sending: 'Link erstellt. Buchungsanleitung wird gesendet.',
+    mail_failed: 'Anleitung zur Anmeldung: Versand fehlgeschlagen.',
+    signup_mail_failed:
+      'Link erstellt. Versand der Buchungsanleitung fehlgeschlagen. Nur diese wird erneut gesendet.',
+    accepted: 'Anleitung zur Anmeldung vom Mailserver angenommen. Zustellung unbestätigt.',
+    signup_accepted:
+      'Link erstellt. Buchungsanleitung vom Mailserver angenommen. Zustellung beider E-Mails unbestätigt.',
+    expired:
+      'Registrierungsfrist abgelaufen. Konto erneut prüfen und bei Bedarf neuen Link anfordern.',
+  },
   name: 'Anzeigename',
   note: 'Interne Notiz',
   invite: 'Einladungen anlegen',

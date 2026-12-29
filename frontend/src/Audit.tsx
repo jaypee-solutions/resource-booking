@@ -78,6 +78,7 @@ const actions: Record<string, string> = {
   'booking_group.update': 'Nutzergruppe geändert',
   'booking_group.assign': 'Nutzergruppen zugewiesen',
   invite: 'Einladung erstellt',
+  'invite.retry': 'Einladungsversand erneut angefordert',
   withdraw: 'Einladung zurückgezogen',
   register: 'Konto registriert',
   claim: 'Einladung angenommen',
