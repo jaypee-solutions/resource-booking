@@ -16,6 +16,7 @@ from uuid import uuid4
 
 import sqlalchemy as sa
 
+from resource_booking import invitations
 from resource_booking.mail import SMTP, TEXT, DeliveryError, calendar_file, compose, period, send
 from resource_booking.monitoring import record_outbox
 from resource_booking.notifications import recipients
@@ -331,7 +332,9 @@ def run_once(engine: sa.Engine, config: SMTP, stop: threading.Event | None = Non
 
 
 @contextmanager
-def delivery_worker(engine: sa.Engine, config: SMTP | None, *, interval: float = 5) -> Generator[None]:
+def delivery_worker(
+    engine: sa.Engine, config: SMTP | None, *, provider: invitations.Provider | None = None, interval: float = 5
+) -> Generator[None]:
     """Deliver in a background thread while the application runs. Without SMTP, events stay queued."""
     if config is None:
         yield
@@ -342,6 +345,8 @@ def delivery_worker(engine: sa.Engine, config: SMTP | None, *, interval: float =
         while not stop.is_set():
             try:
                 run_once(engine, config, stop)
+                if provider:
+                    invitations.process(engine, provider, config)
             except Exception:  # the worker must survive storage outages
                 # The application's log formatter omits exception messages, which may quote personal data.
                 _logger.exception('Notification delivery pass failed')

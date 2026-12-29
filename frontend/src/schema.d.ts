@@ -18,6 +18,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{user_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry */
+        post: operations["retry_api_v1_users__user_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{user_id}": {
         parameters: {
             query?: never;
@@ -1674,6 +1691,8 @@ export interface components {
         };
         /** @enum {string} */
         State: "active" | "inactive" | "archived";
+        /** @enum {string} */
+        Status: "queued" | "lookup_failed" | "create_failed" | "uncertain" | "mail_failed" | "signup_mail_failed" | "accepted" | "signup_accepted" | "expired" | "sending" | "signup_sending";
         /** Update */
         Update: {
             /** Name */
@@ -1717,6 +1736,7 @@ export interface components {
             email: string | null;
             /** Pending */
             pending: boolean;
+            invitation: components["schemas"]["Status"] | null;
             /** Admin */
             admin: boolean;
         };
@@ -1795,6 +1815,35 @@ export interface operations {
                 "application/json": components["schemas"]["Invitations"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_api_v1_users__user_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             204: {

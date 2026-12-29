@@ -101,6 +101,8 @@ def _discard_mail(engine: sa.Engine) -> None:
         )
         db.exec_driver_sql('DELETE FROM notification_outbox')
         db.exec_driver_sql('DELETE FROM mail_events')
+        db.exec_driver_sql("""UPDATE invitations SET state='uncertain',deadline=unixepoch()+86700
+            WHERE state IN ('queued','sending','signup_sending')""")
 
 
 def backup(data_dir: Path, destination: Path) -> None:
