@@ -2,6 +2,9 @@
 
 ## 2026-12-29
 
+* Recorded [invitation delivery](decisions/invitation-delivery.md), isolated verification and
+  retry safety after an uncertain Pocket ID response.
+
 * Documented [optional public Pocket ID clients](decisions/access-and-visibility.md):
   require PKCE at the provider and always use S256 in the application.
 

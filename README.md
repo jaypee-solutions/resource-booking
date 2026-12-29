@@ -127,7 +127,7 @@ Keep callback and logout query strings out of proxy logs.
 
 Organization Admins open **Benutzer**. Paste up to 100 addresses separated by
 commas, semicolons or newlines. Correct all numbered errors before retrying. An invitation
-sends no login email and grants no permissions. Set the name and internal note on the pending
+grants no permissions. By default it is local only. Set the name and internal note on the pending
 entry. **Zurückziehen** withdraws an unclaimed invitation.
 
 Only the first sign-in with a matching verified email can claim the invitation. Existing users
@@ -135,6 +135,33 @@ keep their local identity when their email changes. **Sperren** ends all session
 To restore access, confirm your identity, reopen the list and choose **Freischalten**.
 The user must sign in again. Before suspending yourself, have another administrator sign in.
 Deleting a local account does not remove Pocket ID membership. Use suspension to block access.
+
+### Optional Pocket ID invitation emails
+
+1. Configure [sign-in](#pocket-id-sign-in) and the [booking SMTP relay](#delivery-and-monitoring).
+   On Pocket ID configure its own SMTP, token-only signup (`ALLOW_USER_SIGNUPS=withToken`) and
+   required email verification (`EMAIL_VERIFICATION=required`). Test both senders.
+2. On that same issuer create an expiring personal API key for a dedicated administrator with
+   **only** `users:read` and `users:invite`. Never use the static instance key or OIDC secret.
+   Inject `RESOURCE_BOOKING_INVITATION_API_KEY` separately as a protected backend environment
+   secret and restart. Keep API bodies, headers and signup URLs out of proxy and debug logs.
+   Only new invitations enter the queue. Rotate the key before it expires.
+3. Under **Benutzer**, check each address after saving. Existing users receive a German message
+   with the booking URL. New users also get a separate single-use Pocket ID link valid for
+   24 hours. They must register, verify the invited address, then sign in at the booking URL.
+   Neither link creation nor SMTP acceptance confirms receipt. Check both relays if mail is missing.
+4. **Versand erneut versuchen** retries a failed recipient, not the batch. With a recorded link,
+   only the booking instructions are retried. After an uncertain creation, wait 24 hours plus
+   five minutes before retrying. Do not manually issue another link. Withdrawing, claiming or
+   expiring an invitation queues revocation of any known link, not account deletion. If the
+   response was lost, there is no safe ID to revoke: the provider expires the link automatically.
+   After a restore reconcile outstanding provider links before reopening access.
+5. Before disabling, withdraw unneeded invitations and verify revocation at Pocket ID. Removing
+   the key pauses processing, including revocation. Keep the same issuer until links expire.
+   Remove the secret, restart, then revoke the old key.
+
+Before any rollout, repeat the [isolated checks](docs/adr/0034-invitation-delivery.md) using
+disposable addresses. This feature does not enable delivery on TSV.
 
 ## Manage Booking Groups
 
