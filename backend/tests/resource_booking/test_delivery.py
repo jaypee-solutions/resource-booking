@@ -482,7 +482,9 @@ def test__delivery_worker__blocked_invitations_do_not_delay_bookings(
 
     with (
         mock.patch.object(invitations, 'process', side_effect=stall),
-        mock.patch.object(delivery, 'record_outbox', side_effect=lambda _: len(relay.messages) == 3 and delivered.set()),
+        mock.patch.object(
+            delivery, 'record_outbox', side_effect=lambda _: len(relay.messages) == 3 and delivered.set()
+        ),
         delivery_worker(engine, relay.config(), provider=provider, interval=0.01),
     ):
         try:
