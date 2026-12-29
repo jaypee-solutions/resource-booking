@@ -3,6 +3,7 @@
 import hashlib
 
 from dataclasses import dataclass
+from threading import Event
 from typing import Literal
 from uuid import UUID
 
@@ -218,7 +219,7 @@ def _instructions(engine: sa.Engine, smtp: SMTP, origin: str, user_id: str) -> N
         )
 
 
-def process(engine: sa.Engine, provider: Provider, smtp: SMTP) -> None:
+def process(engine: sa.Engine, provider: Provider, smtp: SMTP, stop: Event | None = None) -> None:
     """One pass. No provider or SMTP I/O under an authorization lock or SQLite transaction."""
     with engine.begin() as db:
         db.exec_driver_sql("""UPDATE invitations SET state=replace(state,'sending','mail_failed')
@@ -233,6 +234,8 @@ def process(engine: sa.Engine, provider: Provider, smtp: SMTP) -> None:
             (provider.issuer,),
         ).all()
     for user_id, token_id in revoke:
+        if stop and stop.is_set():
+            return
         try:
             response = provider.request('DELETE', 'signup-tokens/' + token_id)
         except requests.RequestException:
@@ -249,5 +252,7 @@ def process(engine: sa.Engine, provider: Provider, smtp: SMTP) -> None:
             (provider.issuer,),
         ).all()
     for row in queue:
+        if stop and stop.is_set():
+            return
         if _prepare(engine, provider, row):
             _instructions(engine, smtp, provider.origin, row.user_id)

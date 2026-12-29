@@ -7,7 +7,7 @@ import json
 import logging
 import threading
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from email.message import EmailMessage
@@ -341,21 +341,26 @@ def delivery_worker(
         return
     stop = threading.Event()
 
-    def work() -> None:
+    def work(run: Callable[[], None]) -> None:
         while not stop.is_set():
             try:
-                run_once(engine, config, stop)
-                if provider:
-                    invitations.process(engine, provider, config)
+                run()
             except Exception:  # the worker must survive storage outages
                 # The application's log formatter omits exception messages, which may quote personal data.
                 _logger.exception('Notification delivery pass failed')
             stop.wait(interval)
 
-    thread = threading.Thread(target=work, name='mail-delivery', daemon=True)
-    thread.start()
+    def worker(name: str, run: Callable[[], None]) -> threading.Thread:
+        return threading.Thread(target=work, args=(run,), name=name, daemon=True)
+
+    threads = [worker('mail-delivery', lambda: run_once(engine, config, stop))]
+    if provider:
+        threads.append(worker('invitation-delivery', lambda: invitations.process(engine, provider, config, stop)))
+    for thread in threads:
+        thread.start()
     try:
         yield
     finally:
         stop.set()
-        thread.join(config.timeout)
+        for thread in threads:
+            thread.join(config.timeout)

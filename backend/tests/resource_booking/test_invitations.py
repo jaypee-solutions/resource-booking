@@ -1,6 +1,7 @@
 """Exercise the durable invitation queue through the admin and OIDC boundaries."""
 
 from pathlib import Path
+from threading import Event
 from unittest import mock
 
 import pytest
@@ -183,6 +184,25 @@ def test__invitations__retry_mail_and_revoke(
     for _ in range(3):
         process(engine, PROVIDER, SMTP_CONFIG)
     assert revoke.call_count == 2
+
+
+def test__invitations__shutdown_leaves_unstarted_work_queued(
+    browser: TestClient, engine: sa.Engine, requests_mock: Mocker
+) -> None:
+    path = invite(browser, ADDRESS)
+    lookup = requests_mock.get(API + 'users', json=page())
+    requests_mock.post(TOKENS, status_code=201, json={'id': TOKEN_ID})
+    stop = Event()
+    stop.set()
+    process(engine, PROVIDER, SMTP_CONFIG, stop)
+    assert not lookup.called
+    process(engine, PROVIDER, SMTP_CONFIG)
+    assert browser.delete(path + '?version=1').status_code == 204
+    revoke = requests_mock.delete(TOKENS + '/' + TOKEN_ID, status_code=204)
+    process(engine, PROVIDER, SMTP_CONFIG, stop)
+    assert not revoke.called
+    process(engine, PROVIDER, SMTP_CONFIG)
+    assert revoke.call_count == 1
 
 
 def test__invitations__configuration(tmp_path: Path) -> None:
