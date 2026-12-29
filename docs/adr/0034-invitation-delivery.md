@@ -2,7 +2,8 @@
 
 An invitation must also work for someone without an identity. Opt in separately from OIDC with
 `users:read` and `users:invite`. Commit local invitations before contacting the provider. Check
-all search pages for one exact normalized address. Fail closed on ambiguous or malformed results.
+all pages for both Unicode and ASCII domain spellings. Count each matching account ID once
+across searches. Fail closed on ambiguous or malformed results, even after an exact match.
 Only a complete negative lookup permits a 24-hour single-use signup request without groups.
 
 Pocket ID [sends asynchronously](https://github.com/pocket-id/pocket-id/blob/v3.5.0/backend/internal/usersignup/service.go#L436-L450).
@@ -21,8 +22,11 @@ synchronized. A signup ID is not a bearer token; retain it for revocation, never
 A matching recipient alone cannot prove ownership of a token created by another administrator.
 Without an ID rely on provider expiry. Retry known revocations until removed or expired.
 
-Never hold the account transaction across network calls. Recheck that the invitation is open
-before sending. Retrying failed instructions reuses the message ID; an SMTP acknowledgement
+Keep provider work and bulk revocations on a separate worker so booking mail can continue.
+Never hold the account transaction across network calls. Use the same invitation expiry cutoff
+for delivery, first claim and cleanup. Recheck the account on every retry: send sign-in
+instructions if registration has since succeeded, but keep the link ID for revocation.
+Retrying failed instructions reuses the message ID; an SMTP acknowledgement
 lost after acceptance can still duplicate instructions. Restoring an older snapshot cannot
 recover later token IDs. Suppress queued attempts and reconcile the provider before resuming.
 

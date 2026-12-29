@@ -15,5 +15,9 @@ replace the [verified first claim](access-and-visibility.md).
 
 After an uncertain POST, do not replay, even across a restart or re-invite. Wait out the 24-hour
 link and five minutes of safety margin. Revoke known IDs, never guess from the recipient alone.
-Retry booking instructions without creating another active link. See
+Search both Unicode and punycode domains before issuing a link. On retry, check the account
+again and send sign-in instructions if registration has succeeded. Retries do not extend links.
+If Pocket ID returned 201 but its mail never arrived, fix delivery and retry after expiry.
+For earlier replacement, withdraw, confirm revocation, then re-invite and review lost grants.
+Keep provider work separate from booking mail so outages cannot block booking notifications. See
 [ADR 0034](https://github.com/jaypee-solutions/resource-booking/blob/main/docs/adr/0034-invitation-delivery.md).

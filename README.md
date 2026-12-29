@@ -151,12 +151,19 @@ Deleting a local account does not remove Pocket ID membership. Use suspension to
    24 hours. They must register, verify the invited address, then sign in at the booking URL.
    Neither link creation nor SMTP acceptance confirms receipt. Check both relays if mail is missing.
 4. **Versand erneut versuchen** retries a failed recipient, not the batch. With a recorded link,
-   only the booking instructions are retried. After an uncertain creation, wait 24 hours plus
+   only the booking instructions are retried. The account is checked again: someone who has
+   already registered gets sign-in instructions. A retry never extends the original link.
+   After an uncertain creation, wait 24 hours plus
    five minutes before retrying. Do not manually issue another link. Withdrawing, claiming or
    expiring an invitation queues revocation of any known link, not account deletion. If the
    response was lost, there is no safe ID to revoke: the provider expires the link automatically.
    After a restore reconcile outstanding provider links before reopening access.
-5. Before disabling, withdraw unneeded invitations and verify revocation at Pocket ID. Removing
+5. **Link created but no Pocket ID email:** HTTP 201 only confirms creation. Fix provider
+   delivery first. Wait for the link to expire (24 hours plus the five-minute safety margin),
+   then retry the open invitation. To replace it sooner, record the intended grants, withdraw
+   the invitation, verify revocation in Pocket ID, then invite again. Withdrawal removes the
+   local invitation and its grants. Review and reapply only the access still needed.
+6. Before disabling, withdraw unneeded invitations and verify revocation at Pocket ID. Removing
    the key pauses processing, including revocation. Keep the same issuer until links expire.
    Remove the secret, restart, then revoke the old key.
 

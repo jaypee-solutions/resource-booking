@@ -2,6 +2,9 @@
 
 ## 2026-12-29
 
+* Updated [invitation delivery](decisions/invitation-delivery.md) for domain aliases, account
+  rechecks, independent booking mail and recovery after missing provider email.
+
 * Recorded [invitation delivery](decisions/invitation-delivery.md), isolated verification and
   retry safety after an uncertain Pocket ID response.
 
