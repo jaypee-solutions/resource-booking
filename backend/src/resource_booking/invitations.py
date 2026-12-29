@@ -14,6 +14,9 @@ from pydantic import BaseModel, Field, SecretStr
 
 from resource_booking.mail import SMTP, DeliveryError, compose, send
 
+# Pocket ID rounds creation to a whole second. Allow for transit and clock skew too.
+LINK_WINDOW = 24 * 3600 + 300
+
 type Status = Literal[
     'queued',
     'lookup_failed',
@@ -151,9 +154,9 @@ def _create(engine: sa.Engine, provider: Provider, row: sa.Row) -> bool:
     # exclusion window as a timeout, including after withdrawal and a new local invite.
     with engine.begin() as db:
         if not db.exec_driver_sql(
-            """UPDATE invitations SET state='uncertain',deadline=unixepoch()+86700
+            """UPDATE invitations SET state='uncertain',deadline=unixepoch()+?
             WHERE user_id=? AND state='queued' AND token_id IS NULL AND user_id IN (SELECT id FROM open_invitations)""",
-            (row.user_id,),
+            (LINK_WINDOW, row.user_id),
         ).rowcount:
             return False
     try:
@@ -172,8 +175,8 @@ def _create(engine: sa.Engine, provider: Provider, row: sa.Row) -> bool:
         return False
     with engine.begin() as db:
         db.exec_driver_sql(
-            "UPDATE invitations SET state='queued',token_id=?,deadline=unixepoch()+86400 WHERE user_id=?",
-            (token_id, row.user_id),
+            "UPDATE invitations SET state='queued',token_id=?,deadline=unixepoch()+? WHERE user_id=?",
+            (token_id, LINK_WINDOW, row.user_id),
         )
     return True
 
@@ -224,7 +227,7 @@ def process(engine: sa.Engine, provider: Provider, smtp: SMTP) -> None:
         db.exec_driver_sql("""UPDATE invitations SET state='expired',token_id=NULL,deadline=0
             WHERE deadline>0 AND deadline<=unixepoch() AND user_id IN (SELECT id FROM open_invitations)""")
         db.exec_driver_sql("""DELETE FROM invitations WHERE user_id NOT IN (SELECT id FROM open_invitations)
-            AND token_id IS NULL AND deadline<=unixepoch()""")
+            AND deadline<=unixepoch()""")
         revoke = db.exec_driver_sql(
             """SELECT user_id,token_id FROM invitations WHERE issuer=? AND token_id IS NOT NULL
             AND user_id NOT IN (SELECT id FROM open_invitations)""",

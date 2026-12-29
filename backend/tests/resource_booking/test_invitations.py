@@ -192,6 +192,12 @@ def test__invitations__concurrent_processing(browser: TestClient, engine: sa.Eng
     assert browser.post(path + '/retry').status_code == 204
     process(engine, PROVIDER, SMTP_CONFIG)
     assert create.call_count == 2
+    assert browser.delete(path + '?version=1').status_code == 204
+    with engine.begin() as db:
+        db.exec_driver_sql('UPDATE invitations SET deadline=1')
+    process(engine, PROVIDER, SMTP_CONFIG)
+    with engine.connect() as db:
+        assert db.exec_driver_sql('SELECT * FROM invitations').all() == []
 
 
 def test__invitations__withdraw_during_creation(browser: TestClient, engine: sa.Engine, requests_mock: Mocker) -> None:

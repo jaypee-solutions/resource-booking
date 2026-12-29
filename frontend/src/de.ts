@@ -275,7 +275,8 @@ export const de = {
   localInvitation: 'Nur lokal angelegt. Keine E-Mail.',
   retryInvitation: 'Versand erneut versuchen',
   invitation: {
-    queued: 'Versand vorgemerkt. Ein früherer Link muss zuerst ungültig werden.',
+    queued:
+      'Versand vorgemerkt. Falls noch ein früherer Link gültig ist, warten wir auf seinen Ablauf.',
     lookup_failed: 'Pocket-ID-Konto nicht eindeutig ermittelt. Kein Link angefordert.',
     create_failed: 'Pocket ID hat die Link-Erstellung abgelehnt.',
     uncertain:
