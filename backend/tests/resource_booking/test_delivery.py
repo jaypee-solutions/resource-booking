@@ -13,15 +13,16 @@ import pytest
 import sqlalchemy as sa
 
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from requests_mock import Mocker
 from sqlalchemy.exc import OperationalError
 
-from resource_booking import delivery
+from resource_booking import delivery, invitations
 from resource_booking.delivery import delivery_worker, run_once
 from resource_booking.notifications import erasure_notice
 from tests.resource_booking.test_bookings import _body, _path
 from tests.resource_booking.test_fields import DRIVER, FIELDS, _add
-from tests.resource_booking.test_identity import ORIGIN, sign_in
+from tests.resource_booking.test_identity import ISSUER, ORIGIN, sign_in
 from tests.resource_booking.test_lifecycle import _change, _find, _interval
 from tests.resource_booking.test_mail import Relay, relay
 from tests.resource_booking.test_permissions import ACTIVE, POLICY, USERS, _login, _prove, _user
@@ -464,6 +465,34 @@ def test__delivery_worker__delivers_in_background(
         delivery_worker(engine, relay.config(), interval=0.01),
     ):
         assert done.wait(10)
+    assert sorted(_inbox(relay)) == [COACH, GUEST, OFFICE]
+
+
+def test__delivery_worker__blocked_invitations_do_not_delay_bookings(
+    browser: TestClient, world: dict, relay: Relay, engine: sa.Engine
+) -> None:
+    provider = invitations.Provider(ISSUER, ORIGIN, SecretStr('management'))
+    blocked = threading.Event()
+    release = threading.Event()
+    delivered = threading.Event()
+
+    def stall(*_: object) -> None:
+        blocked.set()
+        release.wait(10)
+
+    with (
+        mock.patch.object(invitations, 'process', side_effect=stall),
+        mock.patch.object(
+            delivery, 'record_outbox', side_effect=lambda _: len(relay.messages) == 3 and delivered.set()
+        ),
+        delivery_worker(engine, relay.config(), provider=provider, interval=0.01),
+    ):
+        try:
+            assert blocked.wait(2)
+            _book(browser, world)
+            assert delivered.wait(3)
+        finally:
+            release.set()
     assert sorted(_inbox(relay)) == [COACH, GUEST, OFFICE]
 
 

@@ -14,6 +14,8 @@ const invited = {
   name: 'Guest',
   note: '',
   pending: true,
+  invitation: null,
+  can_retry_invitation: false,
   enabled: true,
   admin: false,
   email: 'guest@example.org',
@@ -73,6 +75,27 @@ test('explains invalid entries, preserves input and clears only a successful bat
     .mockResolvedValueOnce(Response.json([]))
   fireEvent.click(screen.getByText(de.withdraw))
   await waitFor(() => expect(screen.queryByText(de.waiting)).toBeNull())
+})
+
+test('shows independent outcomes and retries only a failed recipient', async () => {
+  const failed = { ...invited, invitation: 'signup_mail_failed', can_retry_invitation: true }
+  const accepted = { ...invited, email: 'other@example.org', id: '456', invitation: 'accepted' }
+  const uncertain = { ...invited, email: 'wait@example.org', id: '789', invitation: 'uncertain' }
+  transport.mockResolvedValueOnce(Response.json([failed, accepted, uncertain]))
+  open()
+  await screen.findByText(/Link erstellt.*Buchungsanleitung fehlgeschlagen/)
+  screen.getByText(/Anmeldung.*Mailserver/)
+  screen.getByText(/Erstellung unklar/)
+  transport
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(
+      Response.json([{ ...failed, can_retry_invitation: false }, accepted, uncertain]),
+    )
+  fireEvent.click(screen.getByText('Versand erneut versuchen'))
+  await waitFor(() => expect(screen.queryByText('Versand erneut versuchen')).toBeNull())
+  const retry = transport.mock.calls[1][0] as Request
+  expect(retry.method).toBe('POST')
+  expect(retry.url).toMatch(/\/users\/123\/retry$/)
 })
 
 test('checks confirmations, rejects losing the last admin and handles unknown errors', async () => {

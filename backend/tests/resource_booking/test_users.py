@@ -50,6 +50,8 @@ def test__users__invitations(browser: TestClient, requests_mock: Mocker, tmp_pat
         **PROFILE,
         'id': first['id'],
         'email': 'a@example.org',
+        'invitation': None,
+        'can_retry_invitation': False,
         'pending': True,
         'enabled': True,
         'version': 1,

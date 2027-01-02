@@ -18,6 +18,7 @@ type Failure = Literal['connection', 'transient', 'rejected']
 
 TEXT = {
     'subject': {
+        'invitation': 'Einladung zur Ressourcenbuchung',
         'created': 'Buchung bestätigt',
         'updated': 'Buchung geändert',
         'cancelled': 'Buchung storniert',
@@ -26,6 +27,11 @@ TEXT = {
         'reactivate': 'Konto wieder freigegeben',
         'erasure': 'Zeitraum wieder frei',
     },
+    'invitation': 'Melde dich mit Pocket ID und der bestätigten Adresse {email} an:\n{origin}/',
+    'signup': (
+        'Öffne den einmaligen Link in der separaten E-Mail von Pocket ID, registriere dich und bestätige {email}. '
+        'Der Link gilt 24 Stunden ab Erstellung. Gib ihn nicht weiter.\n\n'
+    ),
     'owner': {
         'created': 'Deine Buchung ist bestätigt.',
         'updated': 'Deine Buchung wurde geändert.',
@@ -74,6 +80,9 @@ class SMTP(BaseModel):
     password: SecretStr | None = None
     timeout: float = Field(default=10, gt=0, le=60)
     senders: list[str] = Field(min_length=1)
+
+    def sender(self, preferred: str | None) -> str:
+        return preferred if preferred in self.senders else self.senders[0]
 
     @field_validator('senders')
     @classmethod

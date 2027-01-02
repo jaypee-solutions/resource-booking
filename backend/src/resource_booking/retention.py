@@ -76,12 +76,9 @@ def remove_accounts(db: sa.Connection, user_ids: Sequence[str]) -> int:
 
 
 def expire_invitations(db: sa.Connection) -> int:
-    """Withdraw overdue invitations. Sign-in calls this first so that none can be claimed before cleanup runs."""
+    """Withdraw overdue invitations, using the same cutoff as first sign-in and mail delivery."""
     expired = (
-        db.exec_driver_sql(
-            """SELECT id FROM users WHERE subject IS NULL
-            AND invited <= unixepoch() - 86400 * (SELECT invitation_days FROM retention_policy)"""
-        )
+        db.exec_driver_sql('SELECT id FROM users WHERE subject IS NULL AND id NOT IN (SELECT id FROM open_invitations)')
         .scalars()
         .all()
     )

@@ -16,6 +16,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from resource_booking.delivery import delivery_worker
 from resource_booking.identity import PocketID, identity_router
+from resource_booking.invitations import Provider
 from resource_booking.mail import SMTP
 from resource_booking.monitoring import install_monitoring, storage_ready
 from resource_booking.privacy import cleanup_worker
@@ -33,6 +34,7 @@ class Settings(BaseSettings):
     frontend_dir: DirectoryPath | None = None
     metrics_token: SecretStr | None = Field(default=None, min_length=1)
     smtp: SMTP | None = None
+    invitation_api_key: SecretStr | None = Field(default=None, min_length=1)
 
 
 class ServiceHealth(BaseModel):
@@ -55,14 +57,27 @@ def create_app(settings: Settings) -> FastAPI:
         connect_args={'timeout': 1},
     )
 
+    provider = None
+    if settings.invitation_api_key:
+        if not settings.pocket_id or not settings.smtp:
+            raise ValueError('Invitation delivery requires Pocket ID and SMTP')
+        provider = Provider(settings.pocket_id.issuer, settings.pocket_id.origin, settings.invitation_api_key)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        with cleanup_worker(engine, settings.data_dir), delivery_worker(engine, settings.smtp):
+        with cleanup_worker(engine, settings.data_dir), delivery_worker(engine, settings.smtp, provider=provider):
             yield
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.include_router(
-        identity_router(settings.pocket_id, engine, settings.frontend_dir, settings.smtp, settings.data_dir)
+        identity_router(
+            settings.pocket_id,
+            engine,
+            settings.frontend_dir,
+            settings.smtp,
+            settings.data_dir,
+            invitation_provider=provider,
+        )
     )
     install_monitoring(app, engine, settings.metrics_token)
 

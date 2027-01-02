@@ -12,10 +12,12 @@ import sqlalchemy as sa
 
 from alembic import command
 from alembic.config import Config
-from email_validator import EmailNotValidError, validate_email
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
+
+from resource_booking import invitations
+from resource_booking.addresses import address
 
 
 class Profile(BaseModel):
@@ -37,6 +39,8 @@ class User(Update):
     id: str
     email: str | None
     pending: bool
+    invitation: invitations.Status | None
+    can_retry_invitation: bool
     admin: bool
 
 
@@ -64,24 +68,17 @@ def _audit(db: sa.Connection, actor: str, target: str, action: str) -> None:
     db.exec_driver_sql('INSERT INTO user_audit (actor, target, action) VALUES (?, ?, ?)', (actor, target, action))
 
 
-def _address(value: str) -> str | None:
-    try:
-        return validate_email(value.strip().lower(), check_deliverability=False).normalized
-    except EmailNotValidError:
-        return None
-
-
 def _known(db: sa.Connection, email: str) -> bool:
     return db.exec_driver_sql('SELECT 1 FROM verified_addresses WHERE email = ?', (email,)).first() is not None
 
 
 def bind(db: sa.Connection, issuer: str, subject: str, verified_email: str | None, admin_until: int) -> str | None:
     """Only a new subject can claim. Retain observed address collisions without merging people."""
-    email = _address(verified_email) if verified_email else None
+    email = address(verified_email) if verified_email else None
     account = db.exec_driver_sql('SELECT * FROM users WHERE issuer = ? AND subject = ?', (issuer, subject)).first()
     if account is None:
         if email and not _known(db, email):
-            account = db.exec_driver_sql('SELECT * FROM users WHERE email = ? AND subject IS NULL', (email,)).first()
+            account = db.exec_driver_sql('SELECT id FROM open_invitations WHERE email = ?', (email,)).first()
         if account is None:
             user_id = str(uuid4())
             db.exec_driver_sql(
@@ -113,11 +110,11 @@ def bind(db: sa.Connection, issuer: str, subject: str, verified_email: str | Non
     return user_id
 
 
-def _invite(actor: Actor, batch: Invitations) -> None:
+def _invite(actor: Actor, batch: Invitations, provider: invitations.Provider | None) -> None:
     addresses: set[str] = set()
     errors: dict[int, str] = {}
     for index, value in enumerate(batch.addresses):
-        email = _address(value)
+        email = address(value)
         if not email:
             errors[index] = 'invalid'
         elif (
@@ -136,6 +133,8 @@ def _invite(actor: Actor, batch: Invitations) -> None:
             'INSERT INTO users (id, email, name, note) VALUES (?, ?, ?, ?)', (target, email, batch.name, batch.note)
         )
         _audit(actor.db, actor.id, target, 'invite')
+        if provider:
+            invitations.enqueue(actor.db, target, provider.issuer, email)
 
 
 def _target(actor: Actor, user_id: str, version: int) -> sa.Row:
@@ -156,7 +155,9 @@ def _protect_admin(actor: Actor, target: sa.Row) -> None:
         raise HTTPException(409, 'last_admin')
 
 
-def users_router(authorize: Callable[[Request], AbstractContextManager[Actor]]) -> APIRouter:
+def users_router(
+    authorize: Callable[[Request], AbstractContextManager[Actor]], provider: invitations.Provider | None
+) -> APIRouter:
     router = APIRouter(prefix='/api/v1/users')
 
     @router.get('')
@@ -164,16 +165,27 @@ def users_router(authorize: Callable[[Request], AbstractContextManager[Actor]]) 
         response.headers['Cache-Control'] = 'no-store'
         with authorize(request) as actor:
             rows = actor.db.exec_driver_sql(
-                'SELECT id, email, name, note, enabled, version, subject IS NULL AS pending, admin_until > ? AS admin '
-                'FROM users ORDER BY pending DESC, email, id',
-                (time.time(),),
+                f"""SELECT id, email, name, note, enabled, version, subject IS NULL AS pending, admin_until > ? AS admin,
+                CASE WHEN subject IS NOT NULL THEN NULL
+                     WHEN i.token_id IS NOT NULL AND i.state IN ('sending','mail_failed','accepted')
+                     THEN 'signup_' || i.state ELSE i.state END AS invitation,
+                id IN ({invitations.RETRYABLE}) AS can_retry_invitation
+                FROM users LEFT JOIN invitations i ON i.user_id=users.id ORDER BY pending DESC, email, id""",
+                (time.time(), provider.issuer if provider else None),
             )
             return [User.model_validate(row, from_attributes=True, strict=False) for row in rows]
 
     @router.post('', status_code=204)
     def invite(request: Request, batch: Invitations) -> None:
         with authorize(request) as actor:
-            _invite(actor, batch)
+            _invite(actor, batch, provider)
+
+    @router.post('/{user_id}/retry', status_code=204)
+    def retry(request: Request, user_id: str) -> None:
+        with authorize(request) as actor:
+            if not provider or not invitations.retry(actor.db, user_id, provider.issuer):
+                raise HTTPException(409, 'changed')
+            _audit(actor.db, actor.id, user_id, 'invite.retry')
 
     @router.put('/{user_id}', status_code=204)
     def update(request: Request, user_id: str, change: Update) -> None:

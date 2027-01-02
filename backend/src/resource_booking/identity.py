@@ -30,6 +30,7 @@ from resource_booking.booking_groups import booking_groups_router
 from resource_booking.bookings import bookings_router
 from resource_booking.calendar import calendar_router
 from resource_booking.fields import fields_router
+from resource_booking.invitations import Provider
 from resource_booking.lifecycle import lifecycle_router
 from resource_booking.mail import SMTP
 from resource_booking.notifications import notifications_router
@@ -218,7 +219,13 @@ def _audit(db: sa.Connection, action: str, identity: _Identity) -> None:
 
 
 def identity_router(
-    config: PocketID | None, engine: sa.Engine, site: Path | None, smtp: SMTP | None, data_dir: Path
+    config: PocketID | None,
+    engine: sa.Engine,
+    site: Path | None,
+    smtp: SMTP | None,
+    data_dir: Path,
+    *,
+    invitation_provider: Provider | None,
 ) -> APIRouter:
     """Keep the authorization flow bound to this browser and application process."""
     router = APIRouter()
@@ -257,7 +264,7 @@ def identity_router(
             db.exec_driver_sql('BEGIN')
             yield Viewer(db, current.user_id if current else None, bool(current and current.admin))
 
-    router.include_router(users_router(authorize))
+    router.include_router(users_router(authorize, invitation_provider))
     router.include_router(privacy_router(authorize, data_dir))
     router.include_router(permissions_router(authorize))
     scoped_access = partial(authorize, scoped=True)

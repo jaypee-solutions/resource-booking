@@ -23,6 +23,7 @@ import sqlalchemy as sa
 from pydantic import BaseModel, ConfigDict
 
 from resource_booking import privacy
+from resource_booking.invitations import LINK_WINDOW
 from resource_booking.monitoring import LogFormatter
 from resource_booking.users import migrate
 
@@ -101,6 +102,11 @@ def _discard_mail(engine: sa.Engine) -> None:
         )
         db.exec_driver_sql('DELETE FROM notification_outbox')
         db.exec_driver_sql('DELETE FROM mail_events')
+        db.exec_driver_sql(
+            """UPDATE invitations SET state='uncertain',deadline=unixepoch()+?
+            WHERE state IN ('queued','sending')""",
+            (LINK_WINDOW,),
+        )
 
 
 def backup(data_dir: Path, destination: Path) -> None:

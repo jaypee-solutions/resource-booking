@@ -11,6 +11,7 @@ Product and engineering decisions, with links to their requirements and ADRs.
   Permitted affiliations, defaults, deactivation and historical booking links.
 * [Access and visibility](access-and-visibility.md) -
   Pocket ID client policy, account display, invitations, suspension, grants and disclosure.
+* [Invitation delivery](invitation-delivery.md) - Pocket ID signup, safe retries and missing mail.
 * [Privacy and retention](privacy-and-retention.md) -
   Retention, erasure ledger and fail-closed backup recovery.
 * [Reservation storage](reservation-storage.md) -

@@ -113,7 +113,7 @@ function Account({ user }: { user: User }) {
     defaultValues: { name: user.name, note: user.note },
   })
   const path = { user_id: user.id }
-  const { version, enabled, pending } = user
+  const { version, enabled, pending, invitation } = user
   const label = user.email ?? `${de.noEmail} · ${user.id}`
   function update(name: string, note: string, active: boolean) {
     write.mutate(() =>
@@ -133,6 +133,22 @@ function Account({ user }: { user: User }) {
           </p>
           {user.admin && <p>{de.mapped}</p>}
         </div>
+        {pending && (
+          <p role="status" className="text-sm">
+            {invitation ? de.invitation[invitation] : de.localInvitation}
+          </p>
+        )}
+        {user.can_retry_invitation && (
+          <Button
+            variant="outline"
+            className="sm:justify-self-start"
+            onClick={() =>
+              write.mutate(() => api.POST('/api/v1/users/{user_id}/retry', { params: { path } }))
+            }
+          >
+            {de.retryInvitation}
+          </Button>
+        )}
         <label>
           {de.name}
           <input className={input} maxLength={120} {...register('name')} />

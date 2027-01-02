@@ -7,7 +7,7 @@ import json
 import logging
 import threading
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from email.message import EmailMessage
@@ -16,6 +16,7 @@ from uuid import uuid4
 
 import sqlalchemy as sa
 
+from resource_booking import invitations
 from resource_booking.mail import SMTP, TEXT, DeliveryError, calendar_file, compose, period, send
 from resource_booking.monitoring import record_outbox
 from resource_booking.notifications import recipients
@@ -240,7 +241,7 @@ def _access_mail(db: sa.Connection, delivery: sa.Row, resource: str) -> tuple[st
 
 def _render(db: sa.Connection, config: SMTP, delivery: sa.Row) -> EmailMessage:
     settings = db.exec_driver_sql('SELECT sender,sender_name FROM mail_settings').one()
-    sender = settings.sender if settings.sender in config.senders else config.senders[0]
+    sender = config.sender(settings.sender)
     resource = db.exec_driver_sql('SELECT name FROM resources WHERE id=?', (delivery.resource_id,)).scalar_one_or_none()
     calendar = None
     if delivery.kind == 'booking':
@@ -331,26 +332,35 @@ def run_once(engine: sa.Engine, config: SMTP, stop: threading.Event | None = Non
 
 
 @contextmanager
-def delivery_worker(engine: sa.Engine, config: SMTP | None, *, interval: float = 5) -> Generator[None]:
+def delivery_worker(
+    engine: sa.Engine, config: SMTP | None, *, provider: invitations.Provider | None = None, interval: float = 5
+) -> Generator[None]:
     """Deliver in a background thread while the application runs. Without SMTP, events stay queued."""
     if config is None:
         yield
         return
     stop = threading.Event()
 
-    def work() -> None:
+    def work(run: Callable[[], None]) -> None:
         while not stop.is_set():
             try:
-                run_once(engine, config, stop)
+                run()
             except Exception:  # the worker must survive storage outages
                 # The application's log formatter omits exception messages, which may quote personal data.
                 _logger.exception('Notification delivery pass failed')
             stop.wait(interval)
 
-    thread = threading.Thread(target=work, name='mail-delivery', daemon=True)
-    thread.start()
+    def worker(name: str, run: Callable[[], None]) -> threading.Thread:
+        return threading.Thread(target=work, args=(run,), name=name, daemon=True)
+
+    threads = [worker('mail-delivery', lambda: run_once(engine, config, stop))]
+    if provider:
+        threads.append(worker('invitation-delivery', lambda: invitations.process(engine, provider, config, stop)))
+    for thread in threads:
+        thread.start()
     try:
         yield
     finally:
         stop.set()
-        thread.join(config.timeout)
+        for thread in threads:
+            thread.join(config.timeout)
